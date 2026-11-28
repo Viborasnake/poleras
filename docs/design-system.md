@@ -484,6 +484,7 @@ Reglas obligatorias:
 - No usar la etiqueta `UI` del explorador como autorización para texto normal.
 - Los modales deben conservar contexto, cierre visible, foco gestionado y cierre por fondo cuando el patrón lo documente.
 - Las tablas de Administración muestran sus datos en fichas etiquetadas en móvil. Para otros casos, como un stepper, se prefiere desplazamiento horizontal a comprimir texto hasta volverlo ilegible.
+- En la tienda táctil, el gesto con dos dedos mantiene la página a su escala actual. El desplazamiento vertical y horizontal, la ampliación desde el menú del navegador y los controles de zoom del visor 3D siguen disponibles.
 
 ### Modales de Administración
 

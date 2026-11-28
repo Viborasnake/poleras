@@ -1,0 +1,6 @@
+@media (pointer: coarse) {
+  html {
+    /* Keep touch scrolling while preventing a pinch from scaling the storefront. */
+    touch-action: pan-x pan-y;
+  }
+}
