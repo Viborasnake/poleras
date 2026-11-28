@@ -16,6 +16,10 @@ El DS es la referencia para nuevas interfaces de Droska. La matriz de contraste 
 
 El editor privado de semitonos DTF vive en el workspace `apps/semitonos-dtf` y se publica junto con la tienda en `/herramientas/semitonos-dtf/`. Para desarrollarlo de forma aislada usa `npm run dev:semitonos`; `npm run build` compila tanto la tienda como el editor. Semitonos comparte exclusivamente la sesión de Administración y vuelve a validar el rol `is_admin`; la tienda pública persiste su cuenta en otra clave. Ambos cierres de sesión usan alcance local, por lo que salir del panel no cierra la cuenta del home y viceversa. Los proyectos del editor se autoguardan por origen: antes de dejar la dirección histórica de GitHub Pages, descarga los trabajos que quieras trasladar como archivos `.trama.json` y ábrelos una vez en la ruta de Droska.
 
+### Google Analytics 4
+
+Configura `VITE_GA_MEASUREMENT_ID` en el entorno **Production** de Vercel con el ID `G-…` del flujo web de Droska y publica una nueva compilación. En el flujo de GA4, desactiva **Medición mejorada** y **Permitir funciones de datos proporcionados por los usuarios** en los ajustes de la etiqueta. La etiqueta mide las vistas de la portada y las páginas públicas del catálogo cuando el visitante acepta las cookies de estadísticas. El pie de página permite cambiar la elección. Verifica la primera visita en el informe **En tiempo real** de GA4 después de aceptar en la tienda.
+
 ## Supabase local
 
 Preparación de la migración de imágenes públicas: [estado e instrucciones de R2](docs/storage-migration.md). La portada omite la generación 3D de diseños con foto editorial y reutiliza las vistas generadas mientras no cambien su archivo, producto o color.

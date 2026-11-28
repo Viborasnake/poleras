@@ -10,6 +10,7 @@ import { collectionsWithDesigns, loadCatalog } from './catalog.js';
 import { parseCatalogPath } from './catalog-routes.js';
 import { pageSeo, renderCatalogPage } from './catalog-page-render.js';
 import { shareLink } from './share.js';
+import { mountStorefrontAnalytics } from './storefront-analytics.js';
 
 const SUPABASE_URL=import.meta.env.VITE_SUPABASE_URL||'https://dgndcklmmnnxyqfmnckh.supabase.co';
 const SUPABASE_KEY=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY||'sb_publishable_J2zSgCPaW1rENVCdEuYGNQ_62EhSxtS';
@@ -78,6 +79,7 @@ function syncMetadata(data){
 let data=embeddedData();
 if(!data)data=await loadLivePage();
 syncMetadata(data);
+mountStorefrontAnalytics(document.querySelector('.footer-bottom'));
 void hydrateFooter();
 fetchStoreSettings(catalogClient).then(settings=>applyStoreSettings(settings)).catch(error=>console.warn('No pudimos actualizar la información de la tienda:',error));
 root.addEventListener('click',event=>{

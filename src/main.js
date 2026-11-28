@@ -4,6 +4,7 @@ import {printPrice} from '../supabase/functions/_shared/print-pricing.js';
 import {studioPreviewState} from './studio-preview.js';
 import {catalogPrintLayoutFor} from './catalog-print-layout.js';
 import {mountHomeSnow} from './home-snow.js';
+import {mountStorefrontAnalytics} from './storefront-analytics.js';
 import {mountDropHeroSearch} from './drop-hero-search.js';
 import {planDropWall} from './drop-wall-layout.js';
 import {createFeaturedDesignVideo,catalogDesignVideoUrl} from './featured-design-video.js';
@@ -2903,5 +2904,6 @@ let savedTheme='dark';
 try{const storedTheme=localStorage.getItem(THEME_STORAGE_KEY);if(storedTheme==='dark'||storedTheme==='light')savedTheme=storedTheme}catch{}
 if(import.meta.env.DEV){const theme=new URLSearchParams(location.search).get('preview-theme');if(theme==='light'||theme==='dark')savedTheme=theme}
 setTheme(savedTheme,{persist:false});
+mountStorefrontAnalytics(document.querySelector('.footer-bottom'));
 
 Promise.resolve(initialStoreSettings).then(settings=>{storefrontSettings=settings;QUALITY_ADJUSTMENT_CLP=settings.quality_review_fee_clp;PRINT_PRICES=settings;normalizeCartPrices();if(catalogAvailable){renderCatalog();refreshCatalogDialogPrices()}applyStoreSettings(settings);whatsappFloat.href=`https://wa.me/${settings.whatsapp_number}`;updateCommerceNav();renderHeroCatalogSamples();if(studio.open)renderStep()}).catch(error=>console.warn('No pudimos actualizar la información de la tienda:',error));
