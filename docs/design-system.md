@@ -585,6 +585,8 @@ El visor carga los estampados publicados por el proxy de imágenes de la tienda,
 
 ### Administración: cotizaciones directas
 
+Los campos del editor y sus diálogos combinan superficie Raised, texto Primary y borde Control según el tema de Administración. Los deshabilitados usan superficie y texto Disabled. El foco utiliza el anillo del tema. Los selectores conservan su menú nativo y comparten la altura mínima de 48 px con los demás campos. Los correos y teléfonos opcionales se identifican en la etiqueta y se omiten del documento cuando quedan vacíos.
+
 El editor muestra cuatro secciones con selección textual y `aria-current="step"`. El resumen financiero acompaña al formulario en escritorio y sigue al contenido en pantallas estrechas. La calculadora presenta las medidas, la plancha proporcional con margen visible y sus métricas. «Añadir cálculo a la cotización» confirma una compra de material. El resumen identifica la proyección mientras ese cálculo se edita. La distribución usa Lilac/inverse para piezas numeradas y bordes Control para los límites de la plancha.
 
 La cotización comercial reutiliza la base crema y el encabezado de marca de los correos de Droska. Vista pública, HTML y PDF usan el mismo documento comercial, con el total en Lime/Ink. Las versiones públicas muestran el contenido en una columna de lectura, con los datos comerciales apilados en móvil y el enlace como único acceso compartido.

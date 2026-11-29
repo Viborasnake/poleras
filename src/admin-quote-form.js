@@ -54,8 +54,8 @@ export function quoteClientPanel(draft, variants) {
   return `<h2 tabindex="-1">${quoteSteps[0]}</h2>${box('Cliente', grid(
     field('Nombre o razón social', 'client.name', client.name, {attrs:'maxlength="180" autocomplete="organization"'}) +
     field('RUT (opcional)', 'client.rut', client.rut, {attrs:'maxlength="24"'}) +
-    field('Correo electrónico', 'client.email', client.email, {type:'email',attrs:'maxlength="250" autocomplete="email"'}) +
-    field('Teléfono o WhatsApp', 'client.phone', client.phone, {type:'tel',attrs:'maxlength="30" autocomplete="tel"'}) +
+    field('Correo electrónico (opcional)', 'client.email', client.email, {type:'email',attrs:'maxlength="250" autocomplete="email"'}) +
+    field('Teléfono o WhatsApp (opcional)', 'client.phone', client.phone, {type:'tel',attrs:'maxlength="30" autocomplete="tel"'}) +
     field('Fecha de emisión', 'issueDate', draft.issueDate, {type:'date'}) +
     select('Vigencia del enlace', 'validityDays', quoteValidityOptions.map(days => [days, `${days} días`]), draft.validityDays) +
     `<p class="quote-wide">Vencimiento <strong data-quote-due>${quoteDate(dueDate)}</strong></p>` +
@@ -163,7 +163,7 @@ export function quoteCommercialPanel(draft, active, record) {
     field('RUT comercial (opcional)', 'seller.rut', seller.rut, {attrs:'maxlength="24"'}) +
     field('Dirección comercial (opcional)', 'seller.address', seller.address, {attrs:'maxlength="250"'}) +
     field('Correo de contacto (opcional)', 'seller.email', seller.email, {type:'email', attrs:'maxlength="250"'}) +
-    field('WhatsApp de contacto', 'seller.phone', seller.phone, {type:'tel',attrs:'maxlength="30"'}) +
+    field('WhatsApp de contacto (opcional)', 'seller.phone', seller.phone, {type:'tel',attrs:'maxlength="30"'}) +
     area('Condiciones de pago', 'terms.payment', terms.payment, 2) +
     area('Plazo de entrega', 'terms.delivery', terms.delivery, 2) +
     area('Observaciones', 'terms.notes', terms.notes, 2)

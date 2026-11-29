@@ -201,11 +201,14 @@ export function commercialQuote(draft, number, totals) {
 
 export function validateCommercialQuote(draft, totals, date = dateInChile()) {
   const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!draft.client.name.trim() || !email.test(draft.client.email.trim()) || !/^\d{8,15}$/.test(quotePhone(draft.client.phone)) ||
-      !draft.description.trim()) return 'Completa el nombre, correo, teléfono y descripción del trabajo.';
+  if (!draft.client.name.trim() || !draft.description.trim()) return 'Completa el nombre del cliente y la descripción del trabajo.';
   const dueDate = quoteDueDate(draft.issueDate, draft.validityDays);
   if (!dueDate || dueDate < date) return 'Revisa las fechas de emisión y vigencia.';
-  if (!draft.seller.name.trim() || !/^\d{8,15}$/.test(quotePhone(draft.seller.phone))) return 'Completa el nombre y WhatsApp de Droska.';
+  if (!draft.seller.name.trim()) return 'Completa el nombre comercial de Droska.';
+  for (const [label, contact] of [['del cliente', draft.client], ['de Droska', draft.seller]]) {
+    if (text(contact.email) && !email.test(text(contact.email))) return `Revisa el correo ${label}.`;
+    if (text(contact.phone) && !/^\d{8,15}$/.test(quotePhone(contact.phone))) return `Revisa el teléfono ${label}.`;
+  }
   if (totals.dtf.error) return totals.dtf.error;
   if (totals.recommended === null || !Number.isSafeInteger(totals.total) || !Number.isSafeInteger(totals.totalCost)) return 'Revisa los montos y el margen deseado.';
   if (totals.extraHours > number(draft.pricing.hours)) return 'Las horas adicionales no pueden superar las horas totales.';

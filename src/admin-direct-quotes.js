@@ -318,10 +318,12 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   function showEmail(document) {
     const url = quotePublicUrl(active.token);
     emailRequest = {revision:active.id, document, url, id:newQuoteId()};
-    showDialog('Preparar correo', `<div class="quote-dialog-content"><p>Para <strong>${safe(document.client.email)}</strong>. Agregaremos el enlace público al final del mensaje.</p>
+    const recipient = document.client.email;
+    const recipientNote = recipient ? `Para <strong>${safe(recipient)}</strong>.` : 'Elige el destinatario en tu aplicación de correo.';
+    showDialog('Preparar correo', `<div class="quote-dialog-content"><p>${recipientNote} El enlace público se agregará al final del mensaje.</p>
       <label>Asunto<input class="ds-field" data-email-subject maxlength="180" value="Cotización ${safe(document.code)} · Droska"></label>
       <label>Mensaje<textarea class="ds-field" data-email-body rows="6" maxlength="4000">Hola, ${safe(document.client.name)}.\n\nTe envío la cotización de ${safe(document.description.slice(0, 400))}.\n\nTotal ${quoteMoney(document.total)} · Vigente hasta el ${quoteDate(document.dueDate)}.</textarea></label>
-      <div class="quote-actions">${quoteButton('Enviar por correo','send-email',{primary:true})}${quoteButton('Abrir aplicación de correo','mailto')}</div><p class="quote-dialog-status" role="status"></p></div>`);
+      <div class="quote-actions">${recipient ? quoteButton('Enviar por correo','send-email',{primary:true}) : ''}${quoteButton('Abrir aplicación de correo','mailto',{primary:!recipient})}</div><p class="quote-dialog-status" role="status"></p></div>`);
   }
 
   function showPresetForm() {

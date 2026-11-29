@@ -33,9 +33,56 @@
   font-weight: 700;
 }
 
-.quote-admin .ds-field, .quote-public .ds-field {
+.quote-admin :is(input, select, textarea).ds-field {
   min-width: 0;
   width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border-color: var(--ds-border-control);
+  border-radius: var(--ds-radius-control);
+  background-color: var(--ds-surface-raised);
+  color: var(--ds-text-primary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.quote-admin .ds-field:focus {
+  outline-color: var(--ds-focus-ring);
+}
+
+.quote-admin .ds-field:disabled {
+  background-color: var(--ds-surface-disabled);
+  color: var(--ds-text-disabled);
+  border-color: var(--ds-border-control);
+  opacity: 1;
+}
+
+.quote-admin input.ds-field:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 100px var(--ds-surface-raised);
+  -webkit-text-fill-color: var(--ds-text-primary);
+  caret-color: var(--ds-text-primary);
+}
+
+.quote-admin select.ds-field {
+  appearance: none;
+  padding-inline-end: 34px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 17px center, right 12px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.quote-admin textarea.ds-field {
+  resize: vertical;
+}
+
+@media (forced-colors: active) {
+  .quote-admin select.ds-field {
+    appearance: auto;
+    background-image: none;
+  }
 }
 
 .quote-admin label.quote-check {
@@ -109,6 +156,7 @@
 .quote-section legend { padding: 0 6px; font-weight: 700; }
 .quote-section fieldset p { margin: 0 0 10px; }
 .quote-section fieldset > .quote-actions { margin-top: 12px; }
+.quote-section fieldset > .quote-actions + .quote-grid { margin-top: 12px; }
 .quote-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -27,6 +27,6 @@ export function emailQuoteMarkup(quote, logo, url = '', {message = ''} = {}) {
     <p style="margin:0 0 14px;color:#56564f">Emisión ${documentDate(quote.issueDate)} · Vigente hasta ${documentDate(quote.dueDate)}</p>
     ${summary}
     ${url ? `<p style="margin:21px 0 0"><a href="${escape(url)}" style="display:inline-block;padding:13px 18px;border-radius:999px;background:#262920;color:#fff;text-decoration:none;font-weight:bold">Ver cotización online →</a></p>` : ''}
-    </td></tr><tr><td style="padding:16px 26px;background:#f4f1eb;color:#56564f;font-size:13px"><strong>${escape(quote.seller.name)}</strong><br>${details(quote.seller.rut, quote.seller.address, quote.seller.email, quote.seller.phone)}</td></tr>
+    </td></tr><tr><td style="padding:16px 26px;background:#f4f1eb;color:#56564f;font-size:13px">${[`<strong>${escape(quote.seller.name)}</strong>`, details(quote.seller.rut, quote.seller.address, quote.seller.email, quote.seller.phone)].filter(Boolean).join('<br>')}</td></tr>
     </table></td></tr></table>`;
 }

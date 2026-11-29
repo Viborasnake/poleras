@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {commercialQuote, newQuoteCost, newQuoteDraft, newQuoteProduct, quoteDueDate, quoteExample, quoteFinancials, quoteStorePrice} from './direct-quotes.js';
+import {commercialQuote, newQuoteCost, newQuoteDraft, newQuoteProduct, quoteDueDate, quoteExample, quoteFinancials, quoteStorePrice, validateCommercialQuote} from './direct-quotes.js';
 import {planQuoteDtf, quoteDtfPreview} from './quote-dtf.js';
+import {quoteDocumentMarkup, whatsappQuoteLink} from './direct-quote-document.js';
 
 test('recalcula el caso de Droska y conserva una venta manual de $45.000', () => {
   const draft = quoteExample();
@@ -95,4 +96,24 @@ test('la vigencia se suma en días de calendario y solo admite las opciones del 
   assert.equal(quoteDueDate('2026-12-30',5),'2027-01-04');
   assert.equal(quoteDueDate('2026-11-29',60),'2027-01-28');
   assert.equal(quoteDueDate('2026-11-29',7),'');
+});
+
+test('puede publicar y compartir sin datos opcionales de contacto', () => {
+  const draft = quoteExample();
+  draft.seller.phone = '';
+  draft.issueDate = '2026-11-29';
+  const totals = quoteFinancials(draft);
+  assert.equal(validateCommercialQuote(draft, totals, draft.issueDate), '');
+  const quote = commercialQuote(draft, 1, totals);
+  const markup = quoteDocumentMarkup(quote);
+  assert.doesNotMatch(markup, /<strong>(?:Droska|Cliente de ejemplo)<\/strong><br>/);
+  const url = 'https://droska.frontbook.cl/cotizacion.html#ejemplo';
+  const whatsapp = new URL(whatsappQuoteLink(quote, url));
+  assert.equal(whatsapp.pathname, '/');
+  assert.match(whatsapp.searchParams.get('text'), /cotizacion\.html#ejemplo/);
+  draft.client.email = 'correo inválido';
+  assert.equal(validateCommercialQuote(draft, totals, draft.issueDate), 'Revisa el correo del cliente.');
+  draft.client.email = '';
+  draft.seller.phone = '123';
+  assert.equal(validateCommercialQuote(draft, totals, draft.issueDate), 'Revisa el teléfono de Droska.');
 });

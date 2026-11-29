@@ -7,6 +7,7 @@ const safe = value => escape(value ?? '');
 const paragraphs = value => safe(value).replace(/\r?\n/g, '<br>');
 const logoPath = '/droska-print-logo.png';
 const details = (...values) => values.filter(Boolean).map(paragraphs).join('<br>');
+const party = (name, ...values) => [`<strong>${safe(name)}</strong>`, details(...values)].filter(Boolean).join('<br>');
 const totals = quote => [
   ['Subtotal', quote.subtotal],
   ...(quote.discount ? [['Descuento', -quote.discount]] : []),
@@ -23,8 +24,8 @@ export function quoteDocumentMarkup(quote, logo = logoPath) {
     <h1>Cotización</h1>
     <dl class="quote-document-dates"><div><dt>Emisión</dt><dd>${quoteDate(quote.issueDate)}</dd></div><div><dt>Vigente hasta</dt><dd>${quoteDate(quote.dueDate)}</dd></div></dl>
     <div class="quote-document-parties">
-      <section><h2>Emitida por</h2><p><strong>${safe(quote.seller.name)}</strong><br>${details(quote.seller.rut, quote.seller.address, quote.seller.email, quote.seller.phone)}</p></section>
-      <section><h2>Cliente</h2><p><strong>${safe(quote.client.name)}</strong><br>${details(quote.client.rut, quote.client.email, quote.client.phone)}</p></section>
+      <section><h2>Emitida por</h2><p>${party(quote.seller.name, quote.seller.rut, quote.seller.address, quote.seller.email, quote.seller.phone)}</p></section>
+      <section><h2>Cliente</h2><p>${party(quote.client.name, quote.client.rut, quote.client.email, quote.client.phone)}</p></section>
     </div>
     <section><h2>Descripción del trabajo</h2><p>${paragraphs(quote.description)}</p></section>
     <table class="quote-document-lines"><thead><tr><th scope="col">Producto o servicio</th><th scope="col">Cant.</th><th scope="col">Unitario</th><th scope="col">Importe</th></tr></thead>

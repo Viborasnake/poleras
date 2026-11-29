@@ -42,6 +42,8 @@ Deno.serve(async request => {
     .select('quote_id,token,document,due_date').eq('id', input.revisionId).is('revoked_at', null).maybeSingle()
   const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Santiago'}).format(new Date())
   if (readError || !revision || revision.due_date < today) return json({error: 'El enlace ya no está disponible.'}, 409)
+  const recipient = revision.document.client.email
+  if (!recipient) return json({error: 'No hay un correo de destino. Elige un destinatario en tu aplicación de correo.'}, 422)
   const siteUrl = Deno.env.get('SITE_URL') || 'https://droska.frontbook.cl'
   const url = new URL(`/cotizacion.html#${revision.token}`, siteUrl).href
   const logo = new URL('/droska-print-logo.png', siteUrl).href
@@ -56,7 +58,7 @@ Deno.serve(async request => {
         'Content-Type': 'application/json',
         'Idempotency-Key': `direct-quote/${input.revisionId}/${input.requestId}`,
       },
-      body: JSON.stringify({from, to: [revision.document.client.email], subject, text, html}),
+      body: JSON.stringify({from, to: [recipient], subject, text, html}),
     })
     if (!response.ok) return json({error: 'El servidor de correo no pudo enviar el enlace. Reintenta o usa tu aplicación de correo.'}, 502)
   } catch {
