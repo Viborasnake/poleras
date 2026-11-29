@@ -60,6 +60,24 @@ export const newQuoteCost = (name = '', category = 'operating') => ({
   name, category, rate: '', mode: 'fixed', units: 1, visible: false, publicName: '', commercialPrice: ''
 });
 
+export const quoteCostPresets = [
+  ['Diseño gráfico', 'labor'], ['Preparación de archivos', 'labor'],
+  ['Traslado y retiro de materiales', 'operating'], ['Corte de DTF', 'labor'],
+  ['Estampado y planchado', 'labor'], ['Electricidad', 'operating'],
+  ['Desgaste de maquinaria', 'operating'], ['Embalaje', 'operating'],
+  ['Despacho', 'operating'], ['Otros costos', 'operating']
+];
+export const quoteCostIsAdded = cost => Boolean(cost.added || cost.visible || cost.rate !== '');
+export function addQuoteCost(costs, preset) {
+  const [name, category] = preset === '' ? [] : (quoteCostPresets[Number(preset)] || []);
+  const stored = name ? costs.findIndex(cost => cost.name === name && !quoteCostIsAdded(cost)) : -1;
+  if (stored >= 0) {
+    costs[stored].added = true;
+    return stored;
+  }
+  return costs.push({...newQuoteCost(name, category), added:true}) - 1;
+}
+
 export function newQuoteDraft(settings = defaultStoreSettings) {
   const now = new Date();
   return {
@@ -68,13 +86,7 @@ export function newQuoteDraft(settings = defaultStoreSettings) {
     products: [newQuoteProduct()],
     calculator: newQuoteCalculator(),
     dtfBatches: [],
-    costs: [
-      newQuoteCost('Diseño gráfico', 'labor'), newQuoteCost('Preparación de archivos', 'labor'),
-      newQuoteCost('Traslado y retiro de materiales'), newQuoteCost('Corte de DTF', 'labor'),
-      newQuoteCost('Estampado y planchado', 'labor'), newQuoteCost('Electricidad'),
-      newQuoteCost('Desgaste de maquinaria'), newQuoteCost('Embalaje'),
-      newQuoteCost('Despacho'), newQuoteCost('Otros costos')
-    ],
+    costs: [],
     pricing: {hours: '', hourly: '', extraHours: '', margin: 25, marginMode: 'preserve', manual: '', discount: '', discountMode: 'amount', tax: false},
     seller: {name: 'Droska', rut: '', address: '', email: settings.support_email, phone: settings.whatsapp_number},
     terms: {payment: '', delivery: '', notes: ''},
@@ -89,9 +101,9 @@ export function quoteExample(settings) {
   draft.products = [{...newQuoteProduct(), name: 'Poleras infantiles', quantity: 10, supplied: true, locations: ['Frente']}];
   draft.dtfBatches = [{name: 'Estampado infantil', sheet: {width: 58, height: 50, price: 8000, gap: 0.5, margin: 0},
     designs: [{name: 'Estampado infantil', width: 10, height: 10, quantity: 10}]}];
-  draft.costs[0].rate = 15000;
-  draft.costs[2].rate = 5000;
-  draft.costs[4].rate = 10000;
+  for (const [preset, rate] of [[0,15000], [2,5000], [4,10000]]) {
+    draft.costs[addQuoteCost(draft.costs, preset)].rate = rate;
+  }
   draft.costs.push({...newQuoteCost('Insumos', 'materials'), rate: 2000});
   draft.pricing.manual = 45000;
   return draft;
@@ -99,6 +111,7 @@ export function quoteExample(settings) {
 
 const number = value => Math.max(0, Number(value) || 0);
 const whole = value => Math.round(number(value));
+export const quoteCostAmount = cost => whole(number(cost.rate) * (cost.mode === 'fixed' ? 1 : number(cost.units)));
 const text = value => String(value ?? '').trim();
 const protectedAmount = (product, pricing) => product.storePrice && !product.supplied && product.commercialPrice === '' && pricing.marginMode !== 'recalculate'
   ? Math.round(product.storePrice.gross * whole(product.quantity) / (pricing.tax ? 1.19 : 1)) : null;
@@ -119,8 +132,7 @@ export function quoteFinancials(draft, dtf = quoteDtfTotals(draft.dtfBatches)) {
   const garments = products.reduce((total, product) => total + (product.supplied ? 0 : whole(product.quantity) * whole(product.unitCost)), 0);
   const categorized = {materials: garments + dtf.cost, operating: 0, labor: 0};
   for (const concept of costs) {
-    const multiplier = concept.mode === 'fixed' ? 1 : number(concept.units);
-    if (Object.hasOwn(categorized, concept.category)) categorized[concept.category] += whole(number(concept.rate) * multiplier);
+    if (Object.hasOwn(categorized, concept.category)) categorized[concept.category] += quoteCostAmount(concept);
   }
   const hours = number(pricing.hours);
   const hourly = number(pricing.hourly);

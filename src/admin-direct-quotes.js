@@ -2,8 +2,8 @@ import './direct-quote.css';
 import {adminSearch, prepareAdminTable} from './admin-ui.js';
 import {fetchStoreSettings, defaultStoreSettings} from './store-settings.js';
 import {
-  commercialQuote, dateInChile, newQuoteCalculator, newQuoteCost, newQuoteDesign, newQuoteDraft, newQuoteId,
-  newQuoteProduct, quoteCode, quoteDate, quoteDtfTotals, quoteDueDate, quoteEvents, quoteExample, quoteFinancials,
+  addQuoteCost, commercialQuote, dateInChile, newQuoteCalculator, newQuoteDesign, newQuoteDraft, newQuoteId,
+  newQuoteProduct, quoteCode, quoteCostAmount, quoteDate, quoteDtfTotals, quoteDueDate, quoteEvents, quoteExample, quoteFinancials,
   quoteMoney, quotePhone, quotePublicUrl, quoteStatuses, quoteStorePlacements, quoteStorePrice, validateCommercialQuote
 } from './direct-quotes.js';
 import {planQuoteDtf} from './quote-dtf.js';
@@ -17,6 +17,7 @@ import {
 } from './direct-quote-document.js';
 
 const PAGE_SIZE = 25;
+const nextStepLabels = ['Ir a materiales', 'Ir a costos y precio', 'Revisar cotización'];
 const nextStatuses = {
   sent: ['accepted','rejected'], viewed: ['accepted','rejected'],
   accepted: ['production','paid'], production: ['delivered','paid'], delivered: ['paid']
@@ -36,7 +37,9 @@ const updateField = (source, path, value) => {
   const key = keys.pop();
   let node = source;
   for (const parent of keys) node = node[parent];
+  if (node[key] === value) return false;
   node[key] = value;
+  return true;
 };
 
 async function optimizeReference(file) {
@@ -84,6 +87,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   let active;
   let presets = [];
   let step = 0;
+  const disclosures = new Map();
   let layout = 0;
   let lastPlan;
   let busy = false;
@@ -171,6 +175,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     step = selectedStep;
     layout = 0;
     original = JSON.stringify(draft);
+    disclosures.clear();
     content.innerHTML = `<div class="admin-page-heading quote-editor-heading"><div><div class="quote-actions">${quoteButton('Volver a cotizaciones','back')}</div><h1 tabindex="-1" data-quote-title></h1>
       <p><span class="quote-state" data-quote-state></span> <span data-quote-dirty></span></p></div><div class="admin-page-heading-actions" data-quote-header-actions></div></div>
       <nav class="quote-steps" aria-label="Secciones de la cotización">${quoteSteps.map((name, index) => quoteButton(name,'step',{key:index,attributes:`aria-controls="quote-editor-panel"`})).join('')}</nav>
@@ -186,7 +191,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     selected('[data-quote-title]').textContent = record.number ? `Cotización ${quoteCode(record.number)}` : 'Nueva cotización';
     selected('[data-quote-state]').textContent = quoteStatuses[status];
     selected('[data-quote-header-actions]').innerHTML = (record.number ?
-      quoteButton('Actualizar estado e historial','history') + quoteButton('Duplicar','duplicate',{key:record.id}) + quoteButton('Eliminar','delete') : '') +
+      quoteButton('Estado e historial','history') + quoteButton('Duplicar','duplicate',{key:record.id}) + quoteButton('Eliminar','delete') : '') +
       quoteButton(record.number && status !== 'draft' ? 'Guardar cambios' : 'Guardar borrador','save',{primary:true});
     updateDirty();
   }
@@ -201,15 +206,27 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
       () => quoteClientPanel(draft, products), () => quoteMaterialsPanel(draft, presets),
       () => quoteCostsPanel(draft), () => quoteCommercialPanel(draft, active, record)
     ];
-    selected('[data-quote-editor]').innerHTML = panels[step]() + `<div class="quote-step-actions">${step ?
-      quoteButton('Sección anterior','step',{key:step - 1}) : ''}${step < quoteSteps.length - 1 ?
-      quoteButton('Continuar','step',{key:step + 1,primary:true}) : ''}</div>`;
+    const editor = selected('[data-quote-editor]');
+    for (const detail of editor.querySelectorAll('[data-quote-details]')) {
+      disclosures.set(detail.dataset.quoteDetails, detail.open);
+    }
+    editor.innerHTML = panels[step]() + `<div class="quote-step-actions">${step ?
+      quoteButton('Paso anterior','step',{key:step - 1}) : ''}${nextStepLabels[step] ?
+      quoteButton(nextStepLabels[step],'step',{key:step + 1,primary:true}) : ''}</div>`;
+    for (const detail of editor.querySelectorAll('[data-quote-details]')) {
+      detail.open = disclosures.get(detail.dataset.quoteDetails) ?? detail.open;
+    }
     scope.querySelectorAll('.quote-steps button').forEach((button, index) => {
       if (index === step) button.setAttribute('aria-current', 'step');
       else button.removeAttribute('aria-current');
     });
     refreshTotals();
-    if (focusPath) selected(focusPath)?.focus();
+    const target = focusPath && editor.querySelector(focusPath);
+    if (target) {
+      const detail = target.closest('details');
+      if (detail && target.tagName !== 'SUMMARY') detail.open = true;
+      target.focus();
+    }
   }
 
   function refreshTotals() {
@@ -237,14 +254,21 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     if (additional) additional.hidden = !totals.pricedLabor;
     scope.querySelectorAll('[data-quote-action="margin"]').forEach(button =>
       button.setAttribute('aria-pressed', String(Number(button.dataset.key) === Number(draft.pricing.margin))));
-    selected('[data-quote-summary]').innerHTML = quoteSummaryMarkup(totals, projection);
+    for (const name of scope.querySelectorAll('[data-quote-cost-name]')) {
+      const index = name.dataset.quoteCostName;
+      const cost = draft.costs[index];
+      name.textContent = cost.name || 'Costo personalizado';
+      selected(`[data-quote-cost-amount="${index}"]`).textContent = cost.rate === '' ? 'Sin monto' : quoteMoney(quoteCostAmount(cost));
+    }
+    const summary = selected('[data-quote-summary]');
+    summary.innerHTML = quoteSummaryMarkup(totals, projection, summary.querySelector('details')?.open);
     updateDirty();
   }
 
   function updateDraft(path, target) {
-    if (notice.textContent) info('');
     const value = target.type === 'checkbox' ? target.checked : target.value;
-    updateField(draft, path, value);
+    if (!updateField(draft, path, value)) return;
+    if (notice.textContent) info('');
     refreshTotals();
   }
 
@@ -276,7 +300,15 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   function buildDocument(forPublishing = false) {
     const totals = quoteFinancials(draft);
     if (forPublishing) {
+      const missingClientField = !draft.client.name.trim() ? 'client.name' : !draft.description.trim() ? 'description' : '';
+      if (missingClientField) {
+        step = 0;
+        renderPanel(`[data-quote-field="${missingClientField}"]`);
+        throw new Error('Completa el nombre del cliente y la descripción del trabajo.');
+      }
       if (draft.calculator.index !== null || draft.calculator.designs.length) {
+        step = 1;
+        renderPanel('h2');
         throw new Error('Añade el cálculo DTF en curso o limpia la calculadora antes de publicar.');
       }
       const error = validateCommercialQuote(draft, totals);
@@ -438,10 +470,16 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     },
     'batch-reset': () => { draft.calculator = newQuoteCalculator(); layout = 0; renderPanel('[data-quote-field="calculator.name"]'); },
     'cost-add': () => {
-      draft.costs.push(newQuoteCost());
-      renderPanel(`[data-quote-field="costs.${draft.costs.length - 1}.name"]`);
+      const choice = selected('[data-quote-cost-picker]').value;
+      if (!choice) return;
+      const custom = choice === 'custom';
+      const index = addQuoteCost(draft.costs, custom ? '' : choice);
+      renderPanel(`[data-quote-field="costs.${index}.${custom ? 'name' : 'rate'}"]`);
     },
-    'cost-remove': key => { draft.costs.splice(key,1); renderPanel('[data-quote-action="cost-add"]'); },
+    'cost-remove': key => {
+      draft.costs.splice(key, 1);
+      renderPanel('[data-quote-cost-picker]');
+    },
     'image-remove': key => { draft.images.splice(key,1); renderPanel('[data-quote-image]'); },
     'preset-save': showPresetForm,
     'preset-manage': managePresets,
@@ -613,6 +651,10 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
       return;
     }
     if (!draft) return;
+    if (target.matches('[data-quote-cost-picker]')) {
+      selected('[data-quote-action="cost-add"]').disabled = !target.value;
+      return;
+    }
     if (target.matches('[data-quote-preset]')) {
       const preset = presets.find(item => item.id === target.value);
       if (preset) {

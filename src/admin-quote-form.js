@@ -1,5 +1,5 @@
 import {escapeHtml} from './admin-ui.js';
-import {quoteMoney, quoteNumber, quoteDate, quoteDueDate, quoteStorePlacements, quoteValidityOptions} from './direct-quotes.js';
+import {quoteMoney, quoteNumber, quoteDate, quoteDueDate, quoteStorePlacements, quoteValidityOptions, quoteCostIsAdded, quoteCostPresets, quoteCostAmount, dateInChile} from './direct-quotes.js';
 import {quoteDtfPreview} from './quote-dtf.js';
 
 export const safeQuote = value => escapeHtml(value ?? '');
@@ -21,6 +21,8 @@ const select = (label, path, items, selection, extra = '') =>
 const box = (title, content) => `<fieldset class="quote-box"><legend>${title}</legend>${content}</fieldset>`;
 const grid = content => `<div class="quote-grid">${content}</div>`;
 const actions = content => `<div class="quote-actions">${content}</div>`;
+const disclosure = (key, label, content, group = '') =>
+  `<details class="quote-disclosure" data-quote-details="${key}"${group ? ` name="${group}"` : ''}><summary>${label}</summary><div class="quote-disclosure-body">${content}</div></details>`;
 
 export function quoteClientPanel(draft, variants) {
   const {client, products} = draft;
@@ -41,26 +43,25 @@ export function quoteClientPanel(draft, variants) {
       grid(
         field('Nombre o descripción', path + 'name', product.name, {wide:true,attrs:'maxlength="180" list="quote-product-options"'}) +
         num('Cantidad', path + 'quantity', product.quantity) +
-        num('Costo interno unitario de prenda o receta (CLP)', path + 'unitCost', product.supplied ? 0 : product.unitCost, {attrs:product.supplied ? 'disabled' : ''}) +
+        num('Cuánto cuesta cada prenda (CLP)', path + 'unitCost', product.supplied ? 0 : product.unitCost, {attrs:product.supplied ? 'disabled' : ''}) +
+        check('El cliente aporta las prendas', path + 'supplied', product.supplied)
+      ) +
+      disclosure(`product-${index}-details`, 'Talla, color y estampados', grid(
         field('Talla', path + 'size', product.size, {attrs:'maxlength="80"'}) +
         field('Color', path + 'color', product.color, {attrs:'maxlength="80"'}) +
-        check('Prendas aportadas por el cliente', path + 'supplied', product.supplied) +
-        num('Cantidad de estampados por prenda', path + 'locationCount', product.locations.length, {attrs:'max="24"'}) +
-        product.locations.map((location, placement) => field(`Estampado ${placement + 1} · ubicación`, path + `locations.${placement}`, location, {attrs:'maxlength="80" list="quote-location-options"'})).join('')
-      ) +
+        num('Estampados por prenda', path + 'locationCount', product.locations.length, {attrs:'max="24"'}) +
+        product.locations.map((location, placement) => field(`Ubicación del estampado ${placement + 1}`, path + `locations.${placement}`, location, {attrs:'maxlength="80" list="quote-location-options"'})).join('')
+      )) +
       actions(quoteButton('Quitar producto', 'product-remove', {key: index})));
   };
-  const dueDate = quoteDueDate(draft.issueDate, draft.validityDays);
   return `<h2 tabindex="-1">${quoteSteps[0]}</h2>${box('Cliente', grid(
-    field('Nombre o razón social', 'client.name', client.name, {attrs:'maxlength="180" autocomplete="organization"'}) +
+    field('Nombre o razón social', 'client.name', client.name, {wide:true,attrs:'maxlength="180" autocomplete="organization"'}) +
+    area('Descripción del trabajo', 'description', draft.description)
+  ) + disclosure('client-contact', 'Datos de contacto (opcionales)', grid(
     field('RUT (opcional)', 'client.rut', client.rut, {attrs:'maxlength="24"'}) +
     field('Correo electrónico (opcional)', 'client.email', client.email, {type:'email',attrs:'maxlength="250" autocomplete="email"'}) +
-    field('Teléfono o WhatsApp (opcional)', 'client.phone', client.phone, {type:'tel',attrs:'maxlength="30" autocomplete="tel"'}) +
-    field('Fecha de emisión', 'issueDate', draft.issueDate, {type:'date'}) +
-    select('Vigencia del enlace', 'validityDays', quoteValidityOptions.map(days => [days, `${days} días`]), draft.validityDays) +
-    `<p class="quote-wide">Vencimiento <strong data-quote-due>${quoteDate(dueDate)}</strong></p>` +
-    area('Descripción del trabajo', 'description', draft.description)
-  ))}
+    field('Teléfono o WhatsApp (opcional)', 'client.phone', client.phone, {type:'tel',attrs:'maxlength="30" autocomplete="tel"'})
+  )))}
   <datalist id="quote-product-options"><option>Poleras</option><option>Polerones</option><option>Tote bags</option><option>Ropa infantil</option></datalist>
   <datalist id="quote-location-options"><option>Frente</option><option>Espalda</option><option>Bolsillo</option><option>Manga izquierda</option><option>Manga derecha</option></datalist>
   ${products.map(productMarkup).join('')}${actions(quoteButton('Agregar producto', 'product-add'))}`;
@@ -70,15 +71,20 @@ export function quoteMaterialsPanel(draft, presets) {
   const {calculator, dtfBatches} = draft;
   const {sheet, designs, name, index} = calculator;
   return `<h2 tabindex="-1">${quoteSteps[1]}</h2>
+  ${dtfBatches.length ? box('Cálculos incluidos en la cotización', dtfBatches.map((batch, row) =>
+    `<div class="quote-batch"><div><strong>${safe(batch.name)}</strong><span>${quoteNumber(batch.sheet.width)} × ${quoteNumber(batch.sheet.height)} cm · ${batch.designs.length} ${batch.designs.length === 1 ? 'diseño' : 'diseños'} · <span data-quote-batch-cost="${row}"></span></span></div>${actions(
+      quoteButton('Editar cálculo', 'batch-edit', {key:row}) + quoteButton('Quitar cálculo', 'batch-remove', {key:row})
+    )}</div>`).join('')) : '<p class="quote-intro">Si vas a comprar DTF, calcula cuántas planchas necesitas y añade el costo a la cotización.</p>'}
   ${box(index === null ? 'Calculadora DTF' : 'Editar cálculo DTF', grid(
     field('Nombre del cálculo', 'calculator.name', name, {wide:true,attrs:'maxlength="150"'}) +
-    `<label class="quote-wide">Formato guardado<select class="ds-field" data-quote-preset>${quoteOptions([['','Medidas y precio personalizados'], ...presets.map(preset => [preset.id,preset.name])], '')}</select></label>` +
     num('Ancho de plancha (cm)', 'calculator.sheet.width', sheet.width, {step:'any'}) +
     num('Alto de plancha (cm)', 'calculator.sheet.height', sheet.height, {step:'any'}) +
-    num('Precio de la plancha (CLP)', 'calculator.sheet.price', sheet.price, {wide:true}) +
+    num('Precio de la plancha (CLP)', 'calculator.sheet.price', sheet.price, {wide:true})
+  ) + disclosure('dtf-settings', 'Separación, márgenes y formatos guardados', grid(
+    (presets.length ? `<label class="quote-wide">Formato guardado<select class="ds-field" data-quote-preset>${quoteOptions([['','Medidas y precio personalizados'], ...presets.map(preset => [preset.id,preset.name])], '')}</select></label>` : '') +
     num('Separación entre diseños (cm)', 'calculator.sheet.gap', sheet.gap, {step:'any'}) +
     num('Margen de seguridad por lado (cm)', 'calculator.sheet.margin', sheet.margin, {step:'any'})
-  ) + actions(quoteButton('Guardar como formato', 'preset-save') + (presets.length ? quoteButton('Gestionar formatos', 'preset-manage') : '')) +
+  ) + actions(quoteButton('Guardar como formato', 'preset-save') + (presets.length ? quoteButton('Gestionar formatos', 'preset-manage') : ''))) +
   designs.map((design, row) => box(`Diseño ${row + 1}`, grid(
     field('Nombre del diseño', `calculator.designs.${row}.name`, design.name, {wide:true,attrs:'maxlength="150"'}) +
     num('Ancho del diseño (cm)', `calculator.designs.${row}.width`, design.width, {step:'any'}) +
@@ -89,10 +95,6 @@ export function quoteMaterialsPanel(draft, presets) {
   '<div data-quote-plan></div>' +
   actions(quoteButton(index === null ? 'Añadir cálculo a la cotización' : 'Actualizar cálculo de la cotización', 'batch-save', {primary:true}) +
     quoteButton(index === null ? 'Limpiar calculadora' : 'Cancelar edición del cálculo', 'batch-reset')))}
-  ${box('Cálculos incluidos en la cotización', dtfBatches.length ? dtfBatches.map((batch, row) =>
-    `<div class="quote-batch"><div><strong>${safe(batch.name)}</strong><span>${quoteNumber(batch.sheet.width)} × ${quoteNumber(batch.sheet.height)} cm · ${batch.designs.length} ${batch.designs.length === 1 ? 'diseño' : 'diseños'} · <span data-quote-batch-cost="${row}"></span></span></div>${actions(
-      quoteButton('Editar cálculo', 'batch-edit', {key:row}) + quoteButton('Quitar cálculo', 'batch-remove', {key:row})
-    )}</div>`).join('') : '<p>Todavía no hay cálculos incluidos.</p>')}
   `;
 }
 
@@ -128,89 +130,115 @@ export function quotePlanMarkup(plan, calculator, layoutIndex) {
 
 export function quoteCostsPanel(draft) {
   const {costs, pricing, products} = draft;
+  const addedNames = new Set(costs.filter(quoteCostIsAdded).map(cost => cost.name));
+  const choices = [['', 'Elige un costo'], ...quoteCostPresets.flatMap(([name], index) => addedNames.has(name) ? [] : [[index,name]]),
+    ['custom','Costo personalizado']];
+  const addedCosts = costs.map((cost, index) => {
+    if (!quoteCostIsAdded(cost)) return '';
+    const path = `costs.${index}.`;
+    const label = `<span data-quote-cost-name="${index}">${safe(cost.name || 'Costo personalizado')}</span><span data-quote-cost-amount="${index}">${cost.rate === '' ? 'Sin monto' : quoteMoney(quoteCostAmount(cost))}</span>`;
+    return disclosure(`cost-${index}`, label, grid(
+      field('Nombre del costo', path + 'name', cost.name, {attrs:'maxlength="160"'}) +
+      num(cost.mode === 'hour' ? 'Costo por hora (CLP)' : cost.mode === 'unit' ? 'Costo por unidad (CLP)' : 'Monto (CLP)', path + 'rate', cost.rate) +
+      select('Cómo se calcula', path + 'mode', [['fixed','Monto fijo'],['unit','Por unidad'],['hour','Por hora']], cost.mode) +
+      (cost.mode !== 'fixed' ? num(cost.mode === 'unit' ? 'Unidades' : 'Horas', path + 'units', cost.units, {step:cost.mode === 'unit' ? '1' : 'any'}) : '') +
+      select('Tipo de costo', path + 'category', [['operating','Gasto operativo'],['labor','Mano de obra'],['materials','Materiales']], cost.category)
+    ) + actions(quoteButton('Quitar costo', 'cost-remove', {key:index})), 'quote-costs');
+  }).join('');
   return `<h2 tabindex="-1">${quoteSteps[2]}</h2>
-  ${box('Precio y mano de obra', grid(
+  ${box('Costos adicionales', `<div class="quote-cost-picker"><label>Costo que quieres sumar<select class="ds-field" data-quote-cost-picker>${quoteOptions(choices, '')}</select></label>
+    ${quoteButton('Agregar costo', 'cost-add', {attributes:'disabled'})}</div>` + addedCosts)}
+  ${disclosure('labor-rates', 'Calcular mano de obra por horas', grid(
     num('Horas estimadas de trabajo', 'pricing.hours', pricing.hours, {step:'any'}) +
     num('Remuneración por hora (CLP)', 'pricing.hourly', pricing.hourly) +
-    `<div class="quote-wide" data-quote-extra-hours hidden>${num('Horas adicionales por valorizar', 'pricing.extraHours', pricing.extraHours, {step:'any'})}<small>Ingresa solo horas que no estén cobradas en los conceptos de mano de obra.</small></div>` +
-    num('Margen deseado (%)', 'pricing.margin', pricing.margin, {step:'any',attrs:'max="99.99"'}) +
+    `<div class="quote-wide" data-quote-extra-hours hidden>${num('Horas adicionales por valorizar', 'pricing.extraHours', pricing.extraHours, {step:'any'})}<small>Ingresa solo horas que no estén cobradas en otros costos de mano de obra.</small></div>`
+  ))}
+  ${box('Precio de venta', grid(
+    num('Margen de ganancia deseado (%)', 'pricing.margin', pricing.margin, {step:'any',attrs:'max="99.99"'}) +
+    num('Precio manual antes de IVA (opcional)', 'pricing.manual', pricing.manual, {attrs:'placeholder="Usar precio recomendado"'}) +
     `<div class="quote-wide quote-actions" aria-label="Márgenes frecuentes">${[15,20,25,50].map(margin => quoteButton(`${margin}%`, 'margin', {key:margin, attributes:`aria-pressed="${Number(pricing.margin) === margin}"`})).join('')}</div>` +
     (products.some(product => product.storePrice) ? select('Margen de los precios de tienda', 'pricing.marginMode',
       [['preserve','Conservar la ganancia de tienda'], ['recalculate','Recalcular desde los costos internos']], pricing.marginMode) +
       '<p class="quote-wide">Al conservar los precios de tienda, el margen se aplica solo a los costos restantes.</p>' : '') +
-    num('Precio de venta manual antes de IVA (CLP)', 'pricing.manual', pricing.manual, {attrs:'placeholder="Usar precio recomendado"'}) +
-    select('Tipo de descuento', 'pricing.discountMode', [['amount','Monto en CLP'],['percent','Porcentaje']], pricing.discountMode) +
-    num('Descuento comercial', 'pricing.discount', pricing.discount, {step:pricing.discountMode === 'percent' ? 'any' : '1'}) +
     check('Aplicar IVA (19%)', 'pricing.tax', pricing.tax)
-  ))}
-  ${box('Conceptos de producción', costs.map((cost, index) => `<div class="quote-cost">
-    ${grid(
-      field('Concepto', `costs.${index}.name`, cost.name, {attrs:'maxlength="160"'}) +
-      select('Tipo de costo', `costs.${index}.category`, [['operating','Operativo'],['labor','Mano de obra'],['materials','Materiales']], cost.category) +
-      select('Forma de cobro', `costs.${index}.mode`, [['fixed','Precio fijo'],['unit','Por unidad'],['hour','Por hora']], cost.mode) +
-      num('Monto en CLP', `costs.${index}.rate`, cost.rate) +
-      (cost.mode !== 'fixed' ? num(cost.mode === 'unit' ? 'Unidades' : 'Horas', `costs.${index}.units`, cost.units, {step:cost.mode === 'unit' ? '1' : 'any'}) : '')
-    )}
-    ${quoteButton('Quitar concepto', 'cost-remove', {key:index})}</div>`).join('') + actions(quoteButton('Agregar concepto', 'cost-add')))}
+  ) + disclosure('discount', 'Aplicar un descuento', grid(
+    select('Tipo de descuento', 'pricing.discountMode', [['amount','Monto en CLP'],['percent','Porcentaje']], pricing.discountMode) +
+    num('Descuento comercial', 'pricing.discount', pricing.discount, {step:pricing.discountMode === 'percent' ? 'any' : '1'})
+  )))}
   `;
 }
 
 export function quoteCommercialPanel(draft, active, record) {
   const {seller, terms, products, costs, images} = draft;
+  const dueDate = quoteDueDate(draft.issueDate, draft.validityDays);
+  const shareable = active && active.due_date >= dateInChile();
+  const shareActions = shareable ? actions(
+    quoteButton('Copiar enlace público', 'link-copy', {primary:true}) + quoteButton('Abrir WhatsApp', 'whatsapp') +
+    quoteButton('Preparar correo', 'email') + quoteButton('Ver versión compartida', 'shared-preview')
+  ) : '';
+  const publish = quoteButton(active ? 'Publicar versión actual' : 'Generar enlace público', 'publish', {primary:!shareable});
   return `<h2 tabindex="-1">${quoteSteps[3]}</h2>
-  ${box('Datos comerciales de Droska', grid(
-    field('Nombre comercial o razón social', 'seller.name', seller.name, {attrs:'maxlength="180"'}) +
-    field('RUT comercial (opcional)', 'seller.rut', seller.rut, {attrs:'maxlength="24"'}) +
-    field('Dirección comercial (opcional)', 'seller.address', seller.address, {attrs:'maxlength="250"'}) +
-    field('Correo de contacto (opcional)', 'seller.email', seller.email, {type:'email', attrs:'maxlength="250"'}) +
-    field('WhatsApp de contacto (opcional)', 'seller.phone', seller.phone, {type:'tel',attrs:'maxlength="30"'}) +
+  ${box('Vista previa y enlace',
+    (shareable ? `<p>Enlace vigente hasta el <strong>${quoteDate(active.due_date)}</strong>.</p>` :
+      (active ? `<p>Enlace vencido el <strong>${quoteDate(active.due_date)}</strong>.</p>` :
+        (record.status !== 'draft' ? '<p>No hay un enlace activo.</p>' : ''))) +
+    shareActions +
+    actions(quoteButton('Previsualizar borrador', 'preview') + (shareable ? '' : publish)) +
+    (active ? disclosure('link-settings', 'Administrar enlace', '<p>Publicar cambios reemplaza el enlace anterior.</p>' + actions(
+      (shareable ? publish : '') + quoteButton('Revocar enlace', 'revoke')
+    )) : '')
+  )}
+  ${disclosure('terms', `Vigencia y condiciones · hasta el <span data-quote-due>${quoteDate(dueDate)}</span>`, grid(
+    field('Fecha de emisión', 'issueDate', draft.issueDate, {type:'date'}) +
+    select('Vigencia del enlace', 'validityDays', quoteValidityOptions.map(days => [days, `${days} días`]), draft.validityDays) +
     area('Condiciones de pago', 'terms.payment', terms.payment, 2) +
     area('Plazo de entrega', 'terms.delivery', terms.delivery, 2) +
     area('Observaciones', 'terms.notes', terms.notes, 2)
   ))}
-  ${box('Lo que verá el cliente',
-    '<p>Los importes visibles son precios de venta. Los conceptos que queden sin mostrar se incluyen en el subtotal.</p>' +
+  ${disclosure('seller', 'Datos comerciales de Droska', grid(
+    field('Nombre comercial o razón social', 'seller.name', seller.name, {attrs:'maxlength="180"'}) +
+    field('RUT comercial (opcional)', 'seller.rut', seller.rut, {attrs:'maxlength="24"'}) +
+    field('Dirección comercial (opcional)', 'seller.address', seller.address, {attrs:'maxlength="250"'}) +
+    field('Correo de contacto (opcional)', 'seller.email', seller.email, {type:'email', attrs:'maxlength="250"'}) +
+    field('WhatsApp de contacto (opcional)', 'seller.phone', seller.phone, {type:'tel',attrs:'maxlength="30"'})
+  ))}
+  ${disclosure('commercial-lines', 'Qué verá el cliente',
+    '<p>Los conceptos que dejes ocultos siguen incluidos en el precio total.</p>' +
     products.map((product, index) => `<div class="quote-cost">${grid(
       check(`Mostrar ${safe(product.name || `producto ${index + 1}`)}`, `products.${index}.visible`, product.visible) +
       (product.visible ? num('Precio de venta unitario (opcional, antes de IVA)', `products.${index}.commercialPrice`, product.commercialPrice,
         {attrs:`placeholder="${product.storePrice && draft.pricing.marginMode !== 'recalculate' ? 'Precio de tienda' : 'Asignación automática'}"`}) : '')
     )}</div>`).join('') +
-    costs.filter(cost => cost.name && (cost.rate !== '' || cost.visible)).map(cost => {
-      const index = costs.indexOf(cost);
-      return `<div class="quote-cost">${grid(check(`Mostrar ${safe(cost.name)}`, `costs.${index}.visible`, cost.visible) +
-        (cost.visible ? field('Nombre comercial', `costs.${index}.publicName`, cost.publicName, {attrs:'maxlength="180"'}) +
-          num('Precio de venta unitario (opcional, antes de IVA)', `costs.${index}.commercialPrice`, cost.commercialPrice, {attrs:'placeholder="Asignación automática"'}) : '')
-      )}</div>`;
-    }).join('')
+    costs.map((cost, index) => cost.name && (cost.rate !== '' || cost.visible) ? `<div class="quote-cost">${grid(
+      check(`Mostrar ${safe(cost.name)}`, `costs.${index}.visible`, cost.visible) +
+      (cost.visible ? field('Nombre comercial', `costs.${index}.publicName`, cost.publicName, {attrs:'maxlength="180"'}) +
+        num('Precio de venta unitario (opcional, antes de IVA)', `costs.${index}.commercialPrice`, cost.commercialPrice, {attrs:'placeholder="Asignación automática"'}) : '')
+    )}</div>` : '').join('')
   )}
-  ${box('Referencias y mockups',
+  ${disclosure('references', 'Imágenes de referencia',
     images.map((image, index) => `<div class="quote-image-editor"><img src="${safe(image.src)}" alt="${safe(image.caption || 'Imagen de referencia')}">${field('Descripción de la imagen', `images.${index}.caption`, image.caption, {attrs:'maxlength="180"'})}${quoteButton('Quitar imagen', 'image-remove', {key:index})}</div>`).join('') +
     (images.length < 4 ? '<label>Agregar imagen <small>Hasta 4 imágenes JPG, PNG o WebP.</small><input class="ds-field" type="file" accept="image/jpeg,image/png,image/webp" data-quote-image></label>' : '')
   )}
-  ${box('Previsualización y enlace', actions(quoteButton('Previsualizar borrador', 'preview') +
-    quoteButton(active ? 'Publicar versión actual' : 'Generar enlace público', 'publish', {primary:true})) +
-    (active ? `<p>La versión compartida vence el <strong>${quoteDate(active.due_date)}</strong>. Publicar cambios reemplaza el enlace anterior.</p>${actions(
-      quoteButton('Ver versión compartida', 'shared-preview') + quoteButton('Copiar enlace público', 'link-copy') +
-      quoteButton('Abrir WhatsApp', 'whatsapp') + quoteButton('Preparar correo', 'email') + quoteButton('Revocar enlace', 'revoke')
-    )}` : (record.status !== 'draft' ? '<p>No hay un enlace activo.</p>' : '')))}
   `;
 }
 
-export function quoteSummaryMarkup(totals, projection) {
+export function quoteSummaryMarkup(totals, projection, showDetails) {
   const money = quoteMoney;
-  const rows = [
-    ['Materiales', money(totals.materials)], ['Costos operativos adicionales', money(totals.expenses)], ['Mano de obra', money(totals.labor)],
-    ['Costo total de producción', money(totals.totalCost)], ['Precio mínimo neto', money(totals.totalCost)],
-    ...(totals.presetSale ? [['Venta de líneas a precio de tienda (neto)', money(totals.presetSale)], ['Costo de esas líneas', money(totals.presetCost)]] : []),
-    ['Precio recomendado neto', totals.recommended === null ? '—' : money(totals.recommended)],
-    ['Descuento', money(totals.discount)], ...(totals.taxApplied ? [['IVA', money(totals.tax)]] : []),
-    ['Venta por prenda', totals.unitPrice === null ? '—' : money(totals.unitPrice)],
+  const rows = (items, className = '') => `<dl class="${className}">${items.map(([name, value]) =>
+    `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
+  const details = [
+    ['Materiales', money(totals.materials)], ['Otros costos operativos', money(totals.expenses)], ['Mano de obra', money(totals.labor)],
+    ['Precio mínimo antes de IVA', money(totals.totalCost)],
+    ...(totals.presetSale ? [['Venta de líneas a precio de tienda', money(totals.presetSale)], ['Costo de esas líneas', money(totals.presetCost)]] : []),
+    ['Precio recomendado antes de IVA', totals.recommended === null ? '—' : money(totals.recommended)],
+    ...(totals.discount ? [['Descuento', money(totals.discount)]] : []), ...(totals.taxApplied ? [['IVA', money(totals.tax)]] : []),
+    ['Precio por prenda', totals.unitPrice === null ? '—' : money(totals.unitPrice)],
     ['Remuneración efectiva por hora', totals.effectiveHourly === null ? '—' : money(totals.effectiveHourly)],
-    ['Utilidad antes de impuesto a la renta', money(totals.profit)],
     ['Margen efectivo', totals.margin === null ? '—' : `${quoteNumber(totals.margin)}%`]
   ];
-  return `<div class="quote-summary-total"><span>Precio de venta total</span><strong>${money(totals.total)}</strong></div>
+  return `<div class="quote-summary-total"><span>${totals.taxApplied ? 'Total con IVA' : 'Total a cobrar'}</span><strong>${money(totals.total)}</strong></div>
+    ${rows([['Cuánto te cuesta', money(totals.totalCost)], ['Ganancia antes de impuestos', money(totals.profit)]], 'quote-summary-key')}
     ${totals.profit < 0 ? '<p class="quote-warning">El precio de venta está bajo el costo de producción.</p>' : ''}
     ${projection ? `<div class="quote-projection"><strong>${projection.editing ? 'Al actualizar este cálculo' : 'Al añadir este cálculo'}</strong><span>Costo ${money(projection.totalCost)} · Utilidad ${money(projection.profit)}</span><span>Venta ${money(projection.total)} · Margen ${projection.margin === null ? '—' : `${quoteNumber(projection.margin)}%`}</span></div>` : ''}
-    <dl>${rows.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
+    <details class="quote-summary-details"${showDetails ? ' open' : ''}><summary>Ver desglose</summary>${rows(details)}</details>`;
 }

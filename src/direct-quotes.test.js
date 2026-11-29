@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {commercialQuote, newQuoteCost, newQuoteDraft, newQuoteProduct, quoteDueDate, quoteExample, quoteFinancials, quoteStorePrice, validateCommercialQuote} from './direct-quotes.js';
+import {addQuoteCost, commercialQuote, newQuoteCost, newQuoteDraft, newQuoteProduct, quoteCostIsAdded, quoteDueDate, quoteExample, quoteFinancials, quoteStorePrice, validateCommercialQuote} from './direct-quotes.js';
 import {planQuoteDtf, quoteDtfPreview} from './quote-dtf.js';
 import {quoteDocumentMarkup, whatsappQuoteLink} from './direct-quote-document.js';
 
@@ -116,4 +116,18 @@ test('puede publicar y compartir sin datos opcionales de contacto', () => {
   draft.client.email = '';
   draft.seller.phone = '123';
   assert.equal(validateCommercialQuote(draft, totals, draft.issueDate), 'Revisa el teléfono de Droska.');
+});
+
+test('los costos sugeridos se agregan por elección y los borradores existentes conservan lo valorizado', () => {
+  const draft = newQuoteDraft();
+  assert.equal(draft.costs.length, 0);
+  const olderCosts = [newQuoteCost('Diseño gráfico', 'labor'), {...newQuoteCost('Despacho'), rate: 2000}];
+  assert.deepEqual(olderCosts.filter(quoteCostIsAdded).map(cost => cost.name), ['Despacho']);
+  assert.equal(addQuoteCost(olderCosts, 0), 0);
+  assert.equal(olderCosts.length, 2);
+  assert.ok(quoteCostIsAdded(olderCosts[0]));
+  olderCosts[0].rate = 15000;
+  olderCosts[addQuoteCost(olderCosts, '')].rate = 1000;
+  draft.costs = olderCosts;
+  assert.equal(quoteFinancials(draft).totalCost, 18000);
 });
