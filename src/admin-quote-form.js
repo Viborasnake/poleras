@@ -43,9 +43,10 @@ export function quoteClientPanel(draft, variants) {
       grid(
         field('Nombre o descripción', path + 'name', product.name, {wide:true,attrs:'maxlength="180" list="quote-product-options"'}) +
         num('Cantidad', path + 'quantity', product.quantity) +
-        num('Cuánto cuesta cada prenda (CLP)', path + 'unitCost', product.supplied ? 0 : product.unitCost, {attrs:product.supplied ? 'disabled' : ''}) +
+        num('Costo unitario de la prenda (CLP)', path + 'unitCost', product.supplied ? 0 : product.unitCost, {attrs:product.supplied ? 'disabled' : ''}) +
         check('El cliente aporta las prendas', path + 'supplied', product.supplied)
       ) +
+      (product.storePrice && !product.supplied ? '<p class="quote-help">Si usas el costo de una receta, revisa si ya incluye DTF o mano de obra. Registra cada partida una sola vez.</p>' : '') +
       disclosure(`product-${index}-details`, 'Talla, color y estampados', grid(
         field('Talla', path + 'size', product.size, {attrs:'maxlength="80"'}) +
         field('Color', path + 'color', product.color, {attrs:'maxlength="80"'}) +
@@ -64,6 +65,7 @@ export function quoteClientPanel(draft, variants) {
   )))}
   <datalist id="quote-product-options"><option>Poleras</option><option>Polerones</option><option>Tote bags</option><option>Ropa infantil</option></datalist>
   <datalist id="quote-location-options"><option>Frente</option><option>Espalda</option><option>Bolsillo</option><option>Manga izquierda</option><option>Manga derecha</option></datalist>
+  <p class="quote-intro">Ingresa aquí cuánto te cuestan las prendas. Si necesitas comprar DTF, calcula ese costo en Materiales y producción.</p>
   ${products.map(productMarkup).join('')}${actions(quoteButton('Agregar producto', 'product-add'))}`;
 }
 
@@ -71,10 +73,11 @@ export function quoteMaterialsPanel(draft, presets) {
   const {calculator, dtfBatches} = draft;
   const {sheet, designs, name, index} = calculator;
   return `<h2 tabindex="-1">${quoteSteps[1]}</h2>
+  <p class="quote-intro">Calcula cuántas planchas DTF necesitas. Al añadir el cálculo, el costo se suma al de las prendas.</p>
   ${dtfBatches.length ? box('Cálculos incluidos en la cotización', dtfBatches.map((batch, row) =>
     `<div class="quote-batch"><div><strong>${safe(batch.name)}</strong><span>${quoteNumber(batch.sheet.width)} × ${quoteNumber(batch.sheet.height)} cm · ${batch.designs.length} ${batch.designs.length === 1 ? 'diseño' : 'diseños'} · <span data-quote-batch-cost="${row}"></span></span></div>${actions(
       quoteButton('Editar cálculo', 'batch-edit', {key:row}) + quoteButton('Quitar cálculo', 'batch-remove', {key:row})
-    )}</div>`).join('')) : '<p class="quote-intro">Si vas a comprar DTF, calcula cuántas planchas necesitas y añade el costo a la cotización.</p>'}
+    )}</div>`).join('')) : ''}
   ${box(index === null ? 'Calculadora DTF' : 'Editar cálculo DTF', grid(
     field('Nombre del cálculo', 'calculator.name', name, {wide:true,attrs:'maxlength="150"'}) +
     num('Ancho de plancha (cm)', 'calculator.sheet.width', sheet.width, {step:'any'}) +
@@ -224,10 +227,13 @@ export function quoteCommercialPanel(draft, active, record) {
 
 export function quoteSummaryMarkup(totals, projection, showDetails) {
   const money = quoteMoney;
+  const otherMaterials = totals.materials - totals.garments - totals.dtf.cost;
   const rows = (items, className = '') => `<dl class="${className}">${items.map(([name, value]) =>
     `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
   const details = [
-    ['Materiales', money(totals.materials)], ['Otros costos operativos', money(totals.expenses)], ['Mano de obra', money(totals.labor)],
+    ['Prendas', money(totals.garments)], ['Planchas DTF', money(totals.dtf.cost)],
+    ...(otherMaterials ? [['Otros materiales', money(otherMaterials)]] : []),
+    ['Otros costos operativos', money(totals.expenses)], ['Mano de obra', money(totals.labor)],
     ['Precio mínimo antes de IVA', money(totals.totalCost)],
     ...(totals.presetSale ? [['Venta de líneas a precio de tienda', money(totals.presetSale)], ['Costo de esas líneas', money(totals.presetCost)]] : []),
     ['Precio recomendado antes de IVA', totals.recommended === null ? '—' : money(totals.recommended)],

@@ -591,4 +591,6 @@ El editor muestra cuatro secciones con selección textual y `aria-current="step"
 
 Los gastos sugeridos viven en «Agregar costo». Solo los costos elegidos o valorizados aparecen en el formulario, con su nombre y monto en el resumen plegado. El resumen financiero deja visibles total, costo y ganancia. «Ver desglose» conserva el cálculo detallado. Contacto, vigencia, descuentos y demás ajustes se abren mediante controles nativos con foco visible. La última sección muestra la vista previa y las acciones del enlace antes de los detalles del documento.
 
+Las grillas de Cotizaciones separan los campos 18 px en vertical y 20 px entre columnas, con una sola columna y 16 px entre campos en pantallas estrechas. Las notas junto al producto y a la calculadora indican dónde registrar las prendas y el DTF. «Ver desglose» muestra ambos importes y los otros materiales por separado.
+
 La cotización comercial reutiliza la base crema y el encabezado de marca de los correos de Droska. Vista pública, HTML y PDF usan el mismo documento comercial, con el total en Lime/Ink. Las versiones públicas muestran el contenido en una columna de lectura, con los datos comerciales apilados en móvil y el enlace como único acceso compartido.

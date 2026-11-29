@@ -27,7 +27,7 @@
 .quote-admin label, .quote-public label {
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   font-size: 14px;
   font-weight: 700;
@@ -147,24 +147,26 @@
 .quote-section h2, .quote-summary h2 { margin: 0 0 16px; font-size: clamp(20px, 2.8vw, 25px); }
 .quote-section fieldset {
   min-inline-size: 0;
-  margin: 0 0 14px;
-  padding: 14px;
+  margin: 0 0 20px;
+  padding: 16px clamp(14px, 2vw, 22px) 20px;
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius-control);
 }
 
 .quote-section legend { padding: 0 6px; font-weight: 700; }
 .quote-section fieldset p { margin: 0 0 10px; }
-.quote-section fieldset > .quote-actions { margin-top: 12px; }
-.quote-section fieldset > .quote-actions + .quote-grid { margin-top: 12px; }
-.quote-intro { margin: 0 0 14px; }
+.quote-section fieldset > .quote-actions,
+.quote-section fieldset > .quote-actions + .quote-grid { margin-top: 16px; }
+.quote-section .quote-help { margin: 12px 0 0; }
+.quote-intro { margin: 0 0 16px; }
+.quote-help, .quote-intro { font-size: 14px; line-height: 1.5; }
 .quote-disclosure {
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius-control);
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   background: var(--ds-surface-raised);
 }
-.quote-box .quote-disclosure { margin: 10px 0 0; }
+.quote-box .quote-disclosure { margin: 14px 0 0; }
 .quote-admin :is(.quote-disclosure, .quote-summary-details) > summary {
   display: flex;
   flex-wrap: wrap;
@@ -190,7 +192,7 @@
 }
 .quote-admin :is(.quote-disclosure, .quote-summary-details)[open] > summary::before { transform: rotate(45deg); }
 .quote-disclosure [data-quote-cost-amount] { margin-left: auto; white-space: nowrap; }
-.quote-disclosure-body { padding: 4px 12px 12px; }
+.quote-disclosure-body { padding: 8px 14px 16px; }
 .quote-disclosure-body > .quote-grid + .quote-actions { margin-top: 10px; }
 .quote-cost-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; }
 .quote-admin .quote-cost-picker button { min-height: 48px; }
@@ -198,7 +200,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 12px;
+  gap: 18px 20px;
 }
 
 .quote-wide { grid-column: 1 / -1; }
@@ -342,6 +344,7 @@
 
 @media (max-width: 480px) {
   .quote-grid, .quote-document .quote-document-parties { grid-template-columns: minmax(0,1fr); }
+  .quote-grid { row-gap: 16px; }
   .quote-cost-picker { grid-template-columns: minmax(0,1fr); }
   .quote-image-editor { grid-template-columns: minmax(0,1fr); }
   .quote-document-lines { font-size: clamp(11px,3.4vw,14px); }
