@@ -118,3 +118,13 @@ Flujo previsto: borrador → solicitud enviada → cotización aprobada → abon
 
 
 La polera Oversize del estudio utiliza «Oversized t-shirt» de kylelhb, con licencia CC BY 4.0. El archivo público y su atribución están en `public/models/oversized-tshirt/`; `src/oversize-model.js` decodifica Meshopt y normaliza orientación y escala sin alterar el original. La malla básica sigue alimentando los otros cortes derivados.
+
+### Cotizaciones directas
+
+En Administración → Cotizaciones (`/admin#cotizaciones`) puedes guardar, editar, duplicar y buscar propuestas independientes de los pedidos de la tienda. Desde Materiales y producción, agrega cada cálculo DTF a la cotización para incluir sus planchas en el total. Los formatos de plancha se guardan para reutilizarlos en otras cotizaciones. El botón «Cargar ejemplo DTF» abre el caso de 10 poleras y deja su cálculo listo para editar.
+
+Al traer una variante de la tienda puedes conservar su precio de venta y aplicar el margen a los costos que quedan por valorizar. Para una cotización especial puedes recalcular toda la propuesta desde los costos internos o ingresar un precio de venta manual. Si el costo de receta de una variante ya incluye procesos como el estampado, registra esos procesos una sola vez.
+
+El enlace muestra una versión comercial fija, de solo lectura, y vence al terminar el día de vencimiento en Chile. La vigencia se elige entre 3, 5, 10, 15, 30 o 60 días desde la emisión. Publicar una versión distinta reemplaza el enlace anterior. Administración guarda el historial, permite revocar el enlace y descarga las versiones en PDF o HTML. Los canales de envío comparten el enlace HTML.
+
+El módulo usa la migración `direct_quotes` y la Edge Function `send-direct-quote-email`. Para habilitar el correo transaccional en otro entorno, despliega la función con `npx supabase functions deploy send-direct-quote-email` y usa los secretos existentes `RESEND_API_KEY`, `RESEND_FROM_EMAIL` y `SITE_URL`. El administrador también puede abrir el mensaje y el enlace en su aplicación de correo.

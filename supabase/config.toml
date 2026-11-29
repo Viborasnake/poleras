@@ -21,3 +21,6 @@ verify_jwt = true
 
 [functions.service-survey]
 verify_jwt = false
+
+[functions.send-direct-quote-email]
+verify_jwt = false

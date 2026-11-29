@@ -582,3 +582,9 @@ En el modal del home, la ficha de Poleras identifica las ubicaciones configurada
 En el estudio, «Ver estampados en 3D» mantiene los controles junto al formulario, también en móvil. Una aplicación en ambos brazos ofrece un ángulo por manga. Resumen, carro y checkout nombran la ubicación incluida y muestran cada cargo por ubicación. Las fotos de detalle que fallan vuelven a la vista general e indican que se puede reintentar.
 
 El visor carga los estampados publicados por el proxy de imágenes de la tienda, incluidos los adicionales. Si falla una ubicación, el aviso de error nombra la vista afectada y permite reintentar desde el control de esa vista. Los demás estampados siguen visibles.
+
+### Administración: cotizaciones directas
+
+El editor muestra cuatro secciones con selección textual y `aria-current="step"`. El resumen financiero acompaña al formulario en escritorio y sigue al contenido en pantallas estrechas. La calculadora presenta las medidas, la plancha proporcional con margen visible y sus métricas. «Añadir cálculo a la cotización» confirma una compra de material. El resumen identifica la proyección mientras ese cálculo se edita. La distribución usa Lilac/inverse para piezas numeradas y bordes Control para los límites de la plancha.
+
+La cotización comercial reutiliza la base crema y el encabezado de marca de los correos de Droska. Vista pública, HTML y PDF usan el mismo documento comercial, con el total en Lime/Ink. Las versiones públicas muestran el contenido en una columna de lectura, con los datos comerciales apilados en móvil y el enlace como único acceso compartido.

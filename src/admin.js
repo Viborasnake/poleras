@@ -1,5 +1,6 @@
 import {confirmOrderAction,showOrderDialog} from './admin-order-dialog.js';
 import {catalogDialogMarkup,catalogFileField,confirmCatalogDiscard,openCatalogDialog,performCatalogDialogAction,setCatalogFileStatus} from './admin-catalog-dialog.js';
+import {renderDirectQuotes} from './admin-direct-quotes.js';
 import {renderCustomerService} from './admin-customer-service.js';
 import {catalogPrintViews} from './catalog-print-presentation.js';
 import {orderPrintPlanMarkup} from './admin-order-print-plan.js';
@@ -201,13 +202,13 @@ async function ensureBaseCatalog(){
  return {collections:missingCollections.length,designs:missingDesigns.length};
 }
 
-const routes=[['resumen','home','Resumen'],['productos','box','Productos'],['categorias','tag','Categorías'],['colecciones','layers','Colecciones'],['disenos','image','Diseños'],['tallas','tag','Tallas'],['inventario','box','Inventario'],['insumos','tag','Insumos'],['precios','receipt','Precios'],['pedidos','receipt','Pedidos'],['servicio-cliente','users','Servicio al cliente'],['cupones','tag','Cupones'],['clientes','users','Clientes'],['analitica','chart','Analítica'],['configuracion','settings','Configuración']];
+const routes=[['resumen','home','Resumen'],['productos','box','Productos'],['categorias','tag','Categorías'],['colecciones','layers','Colecciones'],['disenos','image','Diseños'],['tallas','tag','Tallas'],['inventario','box','Inventario'],['insumos','tag','Insumos'],['precios','receipt','Precios'],['pedidos','receipt','Pedidos'],['cotizaciones','receipt','Cotizaciones'],['servicio-cliente','users','Servicio al cliente'],['cupones','tag','Cupones'],['clientes','users','Clientes'],['analitica','chart','Analítica'],['configuracion','settings','Configuración']];
 const configurationAnchors=new Set(['config-store','config-appearance','config-team','config-system']);
 function currentRoute(){const route=location.hash.replace('#','');if(configurationAnchors.has(route))return 'configuracion';if(route==='proveedores'){history.replaceState(null,'','#insumos');return 'insumos'}return routes.some(([id])=>id===route)?route:'resumen'}
 function navMarkup(active){
  const catalogIds=new Set(['productos','categorias','colecciones','disenos','tallas','insumos','precios','inventario']);
  const activeOrderCount=adminData.orders.filter(order=>!order.archived_at).length;
- const link=([id,iconName,label],catalog=false)=>`<a href="#${id}" class="${active===id?'active ':''}${catalog?'admin-catalog-link ':''}${id==='productos'?'admin-catalog-parent ':''}${catalog&&id!=='productos'?'admin-catalog-child ':''}${['resumen','productos','categorias','colecciones','tallas','disenos','pedidos','inventario','insumos','precios','cupones','clientes','configuracion'].includes(id)?'':' is-planned'}" aria-label="${label}" title="${label}" ${active===id?'aria-current="page"':''}>${icon(iconName)}<span>${label}</span>${id==='pedidos'&&activeOrderCount?`<b aria-hidden="true">${activeOrderCount}</b>`:''}</a>`;
+ const link=([id,iconName,label],catalog=false)=>`<a href="#${id}" class="${active===id?'active ':''}${catalog?'admin-catalog-link ':''}${id==='productos'?'admin-catalog-parent ':''}${catalog&&id!=='productos'?'admin-catalog-child ':''}${['resumen','productos','categorias','colecciones','tallas','disenos','pedidos','cotizaciones','inventario','insumos','precios','cupones','clientes','configuracion'].includes(id)?'':' is-planned'}" aria-label="${label}" title="${label}" ${active===id?'aria-current="page"':''}>${icon(iconName)}<span>${label}</span>${id==='pedidos'&&activeOrderCount?`<b aria-hidden="true">${activeOrderCount}</b>`:''}</a>`;
  const catalogOrder=['productos','categorias','colecciones','disenos','tallas','insumos','precios','inventario'];
  const catalog=routes.filter(([id])=>catalogIds.has(id)).sort((a,b)=>catalogOrder.indexOf(a[0])-catalogOrder.indexOf(b[0]));
  const catalogNav=`<div class="admin-catalog-nav${catalogIds.has(active)?' has-active-child':''}" role="group" aria-label="Productos y contenido del catálogo">${link(catalog[0],true)}<div class="admin-catalog-children">${catalog.slice(1).map(item=>link(item,true)).join('')}</div></div>`;
@@ -321,6 +322,19 @@ function filterCurrentView(query){
  if(empty)empty.hidden=visible>0;
 }
 
+function directQuotesView(){
+ const costs=new Map();
+ renderDirectQuotes({root,shell,supabase,variants:adminData.variants,costForVariant:id=>{
+  const key=String(id);
+  if(!costs.has(key)){
+   const link=adminData.supplierVariantLinks.find(item=>String(item.product_variant_id)===key);
+   const product=link&&adminData.supplierProducts.find(item=>String(item.id)===String(link.supplier_product_id));
+   const base=product?supplierProductCalculation(product).base:0;
+   costs.set(key,Number.isFinite(base)&&base>0?Math.round(base):null);
+  }
+  return costs.get(key);
+ }});
+}
 function inventoryView(){renderInventory({root,shell,toast,products:adminData.productTypes,client:supabase})}
 
 function summaryView(){
@@ -2072,7 +2086,7 @@ async function loadCustomerAccounts(){const {data,error}=await supabase.function
 function customersView(){const rows=customerAccounts.filter(account=>account.id!==sessionUser.id).map(account=>`<tr data-admin-searchable="${safe(`${account.email} ${account.full_name} ${account.phone}`.toLowerCase())}"><td><strong>${safe(account.full_name||'Sin nombre')}</strong><small>${safe(account.email)}</small></td><td>${safe(account.phone||'Sin teléfono')}</td><td>${date(account.created_at)}</td><td>${account.last_sign_in_at?date(account.last_sign_in_at):'Nunca'}</td><td><button type="button" class="admin-secondary admin-danger-link" data-delete-account="${safe(account.id)}">Eliminar cuenta</button></td></tr>`).join('');const content=`${pageHeading('CUENTAS','Clientes.','Elimina una cuenta y todos sus datos, incluyendo pedidos, diseños guardados y perfil.')}${rows?`<section class="admin-panel admin-list-panel" aria-label="Clientes">${listSearch('Buscar cliente','Nombre, correo o teléfono')}<div class="admin-table-wrap"><table class="admin-table admin-customers-table"><thead><tr><th>Cliente</th><th>Teléfono</th><th>Registro</th><th>Último acceso</th><th>Acción</th></tr></thead><tbody>${rows}</tbody></table></div>${searchEmpty}</section>`:'<section class="admin-panel admin-empty"><strong>No hay cuentas de clientes.</strong><p>Las cuentas nuevas aparecerán aquí.</p></section>'}<dialog class="admin-dialog admin-confirm-dialog" id="delete-account-dialog"><form method="dialog"><div class="dialog-title"><div><span class="admin-eyebrow">ACCIÓN PERMANENTE</span><h2>Eliminar cuenta</h2></div><button type="button" class="dialog-close" data-delete-account-cancel aria-label="Cerrar">×</button></div><p>Eliminarás <strong data-delete-account-email></strong> y todos sus datos: perfil, pedidos, pagos, carro y archivos guardados. Esta acción no se puede deshacer.</p><input type="hidden" name="user_id"><div class="dialog-actions"><button type="button" class="admin-secondary" data-delete-account-cancel>Cancelar</button><button type="submit" class="admin-danger">Eliminar todo</button></div><p class="admin-form-status" role="alert"></p></form></dialog>`;shell(content,'clientes');wireCustomers();filterCurrentView('')}
 function wireCustomers(){const dialog=root.querySelector('#delete-account-dialog'),form=dialog.querySelector('form');root.querySelectorAll('[data-delete-account]').forEach(button=>button.onclick=()=>{const account=customerAccounts.find(item=>item.id===button.dataset.deleteAccount);if(!account)return;form.elements.user_id.value=account.id;dialog.querySelector('[data-delete-account-email]').textContent=account.email;dialog.showModal();dialog.querySelector('[data-delete-account-cancel]').focus()});dialog.querySelectorAll('[data-delete-account-cancel]').forEach(button=>button.onclick=()=>dialog.close());form.onsubmit=async event=>{event.preventDefault();const button=event.submitter,status=form.querySelector('.admin-form-status'),userId=form.elements.user_id.value;button.disabled=true;button.textContent='Eliminando…';const {data,error}=await supabase.functions.invoke('admin-customer-accounts',{body:{action:'delete',userId}});if(error||data?.error){button.disabled=false;button.textContent='Eliminar todo';status.textContent=data?.error||error?.message||'No pudimos eliminar la cuenta.';return}dialog.close();await refreshCustomers(`Cuenta eliminada · ${data.orders} pedidos y ${data.files} archivos borrados.`)}}
 async function refreshCustomers(message=''){try{await loadCustomerAccounts();customersView();if(message)toast(message)}catch(error){toast(error.message)}}
-function render(){const route=currentRoute();if(route==='resumen')summaryView();else if(route==='productos')productsView();else if(route==='categorias')categoriesView();else if(route==='colecciones')collectionsView();else if(route==='tallas')sizesView();else if(route==='disenos')designsView();else if(route==='pedidos')ordersView();else if(route==='inventario')inventoryView();else if(route==='insumos')renderSupplierProducts({root,adminData,supabase,icon,refreshData,toast,models:supplierModels(),shell});else if(route==='precios')pricesView();else if(route==='cupones')couponsView();else if(route==='servicio-cliente')customerServiceView();else if(route==='clientes')customersView();else if(route==='configuracion')settingsView();else plannedView(route)}
+function render(){const route=currentRoute();if(route==='resumen')summaryView();else if(route==='productos')productsView();else if(route==='categorias')categoriesView();else if(route==='colecciones')collectionsView();else if(route==='tallas')sizesView();else if(route==='disenos')designsView();else if(route==='pedidos')ordersView();else if(route==='cotizaciones')directQuotesView();else if(route==='inventario')inventoryView();else if(route==='insumos')renderSupplierProducts({root,adminData,supabase,icon,refreshData,toast,models:supplierModels(),shell});else if(route==='precios')pricesView();else if(route==='cupones')couponsView();else if(route==='servicio-cliente')customerServiceView();else if(route==='clientes')customersView();else if(route==='configuracion')settingsView();else plannedView(route)}
 async function requestCatalogRebuild(){
  if(import.meta.env.DEV)return {queued:false,local:true};
  const {data:{session}}=await supabase.auth.getSession();
@@ -2105,7 +2119,9 @@ function wireCatalogRebuild(){
  };
 }
 async function refreshData(message,catalogChanged=false){
- adminData=await readAdminData();render();if(message)toast(message);
+ adminData=await readAdminData();
+ if(currentRoute()!=='cotizaciones'||!root.querySelector('.quote-admin'))render();
+ if(message)toast(message);
  if(!catalogChanged)return;
  try{const rebuild=await requestCatalogRebuild();if(rebuild.queued)toast('Cambio guardado · actualizando páginas SEO.');}
  catch(error){console.error(error);toast('Cambio guardado · publicación SEO pendiente.');}
