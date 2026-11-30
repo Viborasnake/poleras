@@ -271,7 +271,6 @@
 .admin-order-progress-actions>div{align-items:stretch;gap:10px}
 .admin-payment-toggle,.admin-order-progress-actions [data-next-status]{box-sizing:border-box;width:220px;min-width:220px;height:44px;min-height:44px}
 .admin-payment-toggle{position:relative;width:220px;align-items:center;padding:6px 10px}
-.admin-payment-toggle>span{position:absolute;left:62px;top:50%;display:block;transform:translateY(-50%)}
 .admin-order-progress-actions [data-next-status]{display:inline-flex;align-items:center;justify-content:center}
 .admin-payment-instructions>div:not(.admin-payment-actions){display:flex;flex-wrap:nowrap;align-items:stretch;gap:8px}
 .admin-payment-instructions>div:not(.admin-payment-actions)>span{min-width:0;flex:1 1 0;overflow:hidden}

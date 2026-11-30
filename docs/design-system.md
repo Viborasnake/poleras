@@ -595,4 +595,6 @@ Las grillas de Cotizaciones separan los campos 18 px en vertical y 20 px entre c
 
 «Marcar como aceptada» avisa que creará un pedido desde la versión compartida. El historial deja un acceso a ese pedido y el tablero muestra el número de la cotización como origen. La etapa operativa inicial es «Pedido ingresado» y el pago pendiente conserva su estado textual.
 
+Al abrir el detalle del pedido, el título recibe foco programático y el resumen queda a la vista. El control de pago reserva espacio para su etiqueta completa en el pie; si falta ancho, las acciones pasan a otra fila. Los textos largos de la cotización de origen se muestran debajo de su etiqueta.
+
 La cotización comercial reutiliza la base crema y el encabezado de marca de los correos de Droska. Vista pública, HTML y PDF usan el mismo documento comercial, con el total en Lime/Ink. Las versiones públicas muestran el contenido en una columna de lectura, con los datos comerciales apilados en móvil y el enlace como único acceso compartido.

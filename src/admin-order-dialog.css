@@ -30,6 +30,10 @@ html:has(.admin-order-modal[open]) {
   margin: 0;
 }
 
+.admin-dialog.admin-order-modal .dialog-title h2[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .admin-dialog.admin-order-modal .dialog-title p {
   margin: 4px 0 0;
   font-size: 14px;
@@ -347,6 +351,20 @@ html:has(.admin-order-modal[open]) {
   white-space: pre-line;
 }
 
+.admin-order-quote-source > a {
+  margin-top: 10px;
+}
+
+.admin-order-quote-source .admin-order-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.admin-order-quote-source .admin-order-facts dd {
+  text-align: start;
+}
+
 .admin-order-body .admin-order-traceability,
 .admin-order-body .admin-order-history-wrap {
   display: block;
@@ -419,6 +437,16 @@ html:has(.admin-order-modal[open]) {
   width: auto;
   min-width: 0;
   height: auto;
+}
+
+.admin-order-dialog .admin-order-progress-actions .admin-payment-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-order-dialog .admin-order-progress-actions .admin-payment-toggle > span {
+  overflow-wrap: normal;
 }
 
 .admin-order-dialog .admin-order-progress-actions .admin-payment-transfer-notice {

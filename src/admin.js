@@ -1447,7 +1447,7 @@ function directQuoteOrderDetails(order,quote){
  if(!quote)return '';
  const facts=[['Trabajo',order.request_details],['Condiciones de pago',quote.terms?.payment],
   ['Plazo de entrega',quote.terms?.delivery],['Observaciones',quote.terms?.notes]].filter(([,value])=>value);
- return `<section class="admin-order-section"><h3>Cotización de origen</h3>
+ return `<section class="admin-order-section admin-order-quote-source"><h3>Cotización de origen</h3>
   <a class="admin-secondary" href="#cotizaciones/${safe(quote.id)}">Ver ${safe(quote.code)}</a>
   ${facts.length?`<dl class="admin-order-facts">${facts.map(([label,value])=>`<div><dt>${label}</dt><dd>${safe(value)}</dd></div>`).join('')}</dl>`:''}
  </section>`;
