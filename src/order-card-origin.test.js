@@ -15,3 +15,7 @@ test('distingue los medios de pago web usando el pedido actual', () => {
   assert.equal(orderCardOriginLabel({ source: 'idea_request', request_type: 'creative' }), 'Web · Idea');
   assert.equal(orderCardOriginLabel({ source: 'whatsapp' }), 'WhatsApp · solicitud');
 });
+
+test('identifica los pedidos originados en una cotización directa', () => {
+  assert.equal(orderCardOriginLabel({ source: 'manual', price_snapshot: { direct_quote: { code: 'COT-00012' } } }), 'Cotización COT-00012');
+});

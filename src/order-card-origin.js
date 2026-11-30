@@ -5,6 +5,7 @@ export function orderChannelLabel(order) {
 }
 
 export function orderCardOriginLabel(order) {
+  if (order.price_snapshot?.direct_quote?.code) return `Cotización ${order.price_snapshot.direct_quote.code}`;
   if (order.source === 'whatsapp') return 'WhatsApp · solicitud';
   if (order.source === 'manual') return `Manual · ${orderChannelLabel(order)}`;
 

@@ -26,3 +26,7 @@ test('usa el tipo elegido en pedidos manuales y no inventa el de los históricos
   assert.equal(orderTypeLabel({ source: 'manual', price_snapshot: { order_type: 'catalog' } }), 'Catálogo');
   assert.equal(orderTypeLabel({ source: 'manual', price_snapshot: {} }), 'Sin registrar');
 });
+
+test('identifica los pedidos originados en una cotización directa', () => {
+  assert.equal(orderTypeLabel({ source: 'manual', price_snapshot: { direct_quote: { code: 'COT-00012' } } }), 'Cotización directa');
+});

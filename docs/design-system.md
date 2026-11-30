@@ -593,4 +593,6 @@ Los gastos sugeridos viven en «Agregar costo». Solo los costos elegidos o valo
 
 Las grillas de Cotizaciones separan los campos 18 px en vertical y 20 px entre columnas, con una sola columna y 16 px entre campos en pantallas estrechas. Las notas junto al producto y a la calculadora indican dónde registrar las prendas y el DTF. «Ver desglose» muestra ambos importes y los otros materiales por separado.
 
+«Marcar como aceptada» avisa que creará un pedido desde la versión compartida. El historial deja un acceso a ese pedido y el tablero muestra el número de la cotización como origen. La etapa operativa inicial es «Pedido ingresado» y el pago pendiente conserva su estado textual.
+
 La cotización comercial reutiliza la base crema y el encabezado de marca de los correos de Droska. Vista pública, HTML y PDF usan el mismo documento comercial, con el total en Lime/Ink. Las versiones públicas muestran el contenido en una columna de lectura, con los datos comerciales apilados en móvil y el enlace como único acceso compartido.

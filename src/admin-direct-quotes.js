@@ -72,7 +72,7 @@ function dialogMarkup(title, content, className = '') {
     <button type="button" class="dialog-close" data-quote-close aria-label="Cerrar">×</button></div>${content}</dialog>`;
 }
 
-export function renderDirectQuotes({root, shell, supabase, variants, costForVariant}) {
+export function renderDirectQuotes({root, shell, supabase, variants, costForVariant, initialQuoteId, openOrder}) {
   const products = variants.filter(variant => variant.active && variant.product_models?.active !== false);
   shell(`<section class="quote-admin" aria-label="Cotizaciones"><div data-quote-content></div><div class="quote-status" role="status"></div><div data-quote-dialogs></div></section>`, 'cotizaciones');
   const scope = root.querySelector('.quote-admin');
@@ -85,6 +85,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   let draft;
   let original;
   let active;
+  let revisionToAccept;
   let presets = [];
   let step = 0;
   const disclosures = new Map();
@@ -162,7 +163,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   }
 
   async function loadRecord(id) {
-    return take(supabase.from('direct_quotes').select('id,number,version,working,status,published_due,updated_at').eq('id', id).single());
+    return take(supabase.from('direct_quotes').select('id,number,version,working,status,published_due,updated_at,order_id').eq('id', id).single());
   }
   async function loadActive(id) {
     return take(supabase.from('direct_quote_revisions').select('id,due_date,token').eq('quote_id', id).is('revoked_at', null).maybeSingle());
@@ -191,6 +192,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     selected('[data-quote-title]').textContent = record.number ? `Cotización ${quoteCode(record.number)}` : 'Nueva cotización';
     selected('[data-quote-state]').textContent = quoteStatuses[status];
     selected('[data-quote-header-actions]').innerHTML = (record.number ?
+      (record.order_id ? quoteButton(`Ver pedido #${record.order_id}`,'open-order',{key:record.order_id}) : '') +
       quoteButton('Estado e historial','history') + quoteButton('Duplicar','duplicate',{key:record.id}) + quoteButton('Eliminar','delete') : '') +
       quoteButton(record.number && status !== 'draft' ? 'Guardar cambios' : 'Guardar borrador','save',{primary:true});
     updateDirty();
@@ -338,9 +340,16 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     ]);
     record.status = latest.status;
     record.published_due = latest.published_due;
+    record.order_id = latest.order_id;
+    revisionToAccept = revisions.find(revision => !revision.revoked_at)?.id;
     header();
-    const next = nextStatuses[displayStatus(record)] || [];
+    const next = record.order_id ? [] : (nextStatuses[displayStatus(record)] || [])
+      .filter(status => status !== 'accepted' || revisionToAccept);
+    const recoverOrder = record.status === 'accepted' && !record.order_id && revisions.length;
     showDialog('Estado e historial', `<div class="quote-dialog-content"><p>Estado actual <strong>${quoteStatuses[displayStatus(record)]}</strong></p>
+      ${record.order_id ? `<div class="quote-actions">${quoteButton(`Abrir pedido #${record.order_id}`,'open-order',{key:record.order_id,primary:true})}</div>` : ''}
+      ${next.includes('accepted') ? '<p>Al aceptar, se creará un pedido con la versión compartida.</p>' : ''}
+      ${recoverOrder ? `<div class="quote-actions">${quoteButton('Crear pedido', 'status', {key:'accepted',primary:true})}</div>` : ''}
       ${next.length ? `<div class="quote-actions">${next.map(status => quoteButton(`Marcar como ${quoteStatuses[status].toLowerCase()}`, 'status', {key:status})).join('')}</div>` : ''}
       <h3>Versiones compartidas</h3>
       ${revisions.length ? `<ul class="quote-events">${revisions.map(revision => `<li><span>${eventDate.format(new Date(revision.created_at))} · ${revision.revoked_at ? 'Revocada' : revision.due_date < dateInChile() ? 'Vencida' : 'Activa'}</span>${quoteButton('Ver versión','history-preview',{key:revision.id})}</li>`).join('')}</ul>` : '<p>Todavía no hay versiones compartidas.</p>'}
@@ -413,7 +422,11 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   }
 
   const localActions = {
-    back: () => { if (confirmLeave()) showList(true); },
+    back: () => {
+      if (!confirmLeave()) return;
+      if (initialQuoteId) history.replaceState(null, '', '#cotizaciones');
+      showList(true);
+    },
     'list-retry': loadList,
     'prev-page': () => { page--; loadList(); },
     'next-page': () => { page++; loadList(); },
@@ -562,7 +575,18 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
       info('Enlace público revocado.');
     },
     history: showHistory,
-    status: async key => { await command('status', record.id, {p_value:key}); await showHistory(); },
+    status: async key => {
+      const result = await command('status', record.id, {
+        p_value:key,
+        ...(key === 'accepted' && record.status !== 'accepted' ? {p_document:{revisionId:revisionToAccept}} : {})
+      });
+      await showHistory();
+      if (result.order_id) {
+        dialogs.querySelector('.quote-dialog-status').textContent = `Pedido #${result.order_id} ingresado.`;
+        dialogs.querySelector('[data-quote-action="open-order"]').focus();
+      }
+    },
+    'open-order': async id => { if (confirmLeave()) await openOrder(id); },
     'history-preview': async id => showPreview(await sharedDocument({id}), 'Versión del historial'),
     'shared-preview': async () => showPreview(await sharedDocument(), 'Versión compartida', active.due_date >= dateInChile() ? quotePublicUrl(active.token) : ''),
     email: async () => { usableLink(); showEmail(await sharedDocument()); },
@@ -701,10 +725,16 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   // Register on the sidebar element belonging to this render. The listener
   // disappears with that shell when another admin destination opens.
   root.querySelector('#admin-sidebar-nav')?.addEventListener('click', event => {
-    if (event.target.closest('a[href^="#"]:not([href="#cotizaciones"])') && !confirmLeave()) event.preventDefault();
+    const destination = event.target.closest('a[href^="#"]')?.getAttribute('href');
+    if (destination && destination !== location.hash && !confirmLeave()) event.preventDefault();
   }, true);
 
   showList();
+  if (initialQuoteId) {
+    busy = true;
+    remoteActions.open(initialQuoteId).catch(error => info(error.message || 'No pudimos abrir la cotización.', true))
+      .finally(() => { busy = false; });
+  }
   fetchPresets().then(items => { presets = items; }).catch(error => {
     if (scope.isConnected) info(`No pudimos cargar los formatos DTF. ${error.message}`, true);
   });

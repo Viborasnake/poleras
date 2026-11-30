@@ -127,4 +127,6 @@ Al traer una variante de la tienda puedes conservar su precio de venta y aplicar
 
 El enlace muestra una versión comercial fija, de solo lectura, y vence al terminar el día de vencimiento en Chile. La vigencia se elige entre 3, 5, 10, 15, 30 o 60 días desde la emisión. Publicar una versión distinta reemplaza el enlace anterior. Administración guarda el historial, permite revocar el enlace y descarga las versiones en PDF o HTML. Los canales de envío comparten el enlace HTML.
 
+En «Estado e historial», marcar una cotización como aceptada crea un único pedido con el total y las condiciones de la versión compartida. Queda en «Pedido ingresado» con el pago pendiente. Ambos registros conservan enlaces entre sí. Para una cotización que ya estaba aceptada, «Crear pedido» permite vincularla cuando corresponda.
+
 El módulo usa la migración `direct_quotes` y la Edge Function `send-direct-quote-email`. Para habilitar el correo transaccional en otro entorno, despliega la función con `npx supabase functions deploy send-direct-quote-email` y usa los secretos existentes `RESEND_API_KEY`, `RESEND_FROM_EMAIL` y `SITE_URL`. El administrador también puede abrir el mensaje y el enlace en su aplicación de correo.

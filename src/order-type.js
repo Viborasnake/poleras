@@ -15,6 +15,7 @@ const flowTypes = new Map([
 ]);
 
 export function orderTypeLabel(order) {
+  if (order.price_snapshot?.direct_quote?.code) return 'Cotización directa';
   const explicitFlow = order.price_snapshot?.flow_type;
   if (flowTypes.has(explicitFlow)) return flowTypes.get(explicitFlow);
   if (order.request_type === 'creative' || order.source === 'idea_request') return 'Personalizado · idea';
