@@ -90,8 +90,8 @@ test('Mercado Pago cobra la variante más la revisión configurada y guarda la f
   const { orderId } = await draft.json();
   const payment = await fixture.pay('mercado_pago', orderId);
   assert.equal(payment.status, 201);
-  assert.equal((await payment.json()).totalClp, 17190);
-  assert.equal(fixture.providerRequests[0].items[0].unit_price, 17190);
+  assert.equal((await payment.json()).totalClp, 19190);
+  assert.equal(fixture.providerRequests[0].items[0].unit_price, 19190);
   assert.equal(fixture.rows.order_items[0].quality_review, true);
   assert.equal(fixture.rows.order_items[0].front_design_path, null);
   assert.equal(fixture.rows.orders[0].request_references[0].path, photo.path);
@@ -106,7 +106,7 @@ test('transferencia conserva el costo y el plazo de 60 minutos desde el primer i
   assert.equal(transfer.status, 201);
   const first = await transfer.json();
   const second = await (await fixture.pay('transfer', orderId)).json();
-  assert.equal(first.totalClp, 16980);
+  assert.equal(first.totalClp, 18980);
   assert.equal(Date.parse(first.paymentInstructions.transfer_due_at) - Date.parse(fixture.rows.orders[0].submitted_at), 60 * 60_000);
   assert.deepEqual(second.paymentInstructions, first.paymentInstructions);
   assert.equal(fixture.sentEmails[0].payment_instructions.transfer_due_at, first.paymentInstructions.transfer_due_at);

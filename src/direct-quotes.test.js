@@ -76,8 +76,8 @@ test('usa precios de personalización y reglas de estampado vigentes de la tiend
   const variant = {price_clp:12000,personalization_base_price_clp:9000,product_models:{code:'unisex'}};
   const prices = {front_large_clp:4000,front_pocket_clp:2000,arm_clp:3000};
   assert.equal(quoteStorePrice(variant,'catalog',['front'],prices),12000);
-  assert.equal(quoteStorePrice(variant,'personalized',['pocket','both'],prices),17000);
-  assert.equal(quoteStorePrice({...variant,product_models:{code:'tote'}},'personalized',['front'],prices),9000);
+  assert.equal(quoteStorePrice(variant,'personalized',['pocket','both'],prices),20000);
+  assert.equal(quoteStorePrice({...variant,product_models:{code:'tote'}},'personalized',['front'],prices),12000);
 });
 
 test('consolida precios de venta al peso exacto sin copiar los costos internos', () => {

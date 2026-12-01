@@ -40,12 +40,12 @@ test('detalla la segunda impresión y el total de línea por cantidad',()=>{
  assert.deepEqual(result,{base:14990,printSides:'both',print:11980,qualityReview:false,review:0,unit:26970,line:53940});
 });
 
-test('separa el precio base de personalización del precio de catálogo',()=>{
+test('el carro personalizado parte al menos del precio publicado',()=>{
  const variant={priceClp:19990,personalizationBasePriceClp:14990};
  assert.equal(cartUsesPersonalizationBase({catalogDesignSlug:'turbo-man',purchaseType:'catalog'}),false);
  assert.equal(cartUsesPersonalizationBase({catalogDesignSlug:'turbo-man',purchaseType:'personalized'}),false);
  assert.equal(cartUsesPersonalizationBase({catalogDesignSlug:'turbo-man',catalogDesignCustomerImage:true}),true);
  assert.equal(cartVariantBasePrice(variant,{catalogDesignSlug:'turbo-man',purchaseType:'personalized'}),19990);
- assert.equal(cartVariantBasePrice(variant,{catalogDesignSlug:'turbo-man',catalogDesignCustomerImage:true}),14990);
+ assert.equal(cartVariantBasePrice(variant,{catalogDesignSlug:'turbo-man',catalogDesignCustomerImage:true}),19990);
  assert.equal(cartVariantBasePrice(variant,{catalogDesignSlug:'turbo-man',purchaseType:'catalog'}),19990);
 });

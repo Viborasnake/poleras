@@ -25,8 +25,10 @@ export function normalizeVariantRows(rows=[]){
 }
 
 export function variantPriceForPurchase(variant,personalized=false){
-  if(personalized&&Number.isInteger(variant?.personalizationBasePriceClp)&&variant.personalizationBasePriceClp>=0)return variant.personalizationBasePriceClp;
-  return Number.isInteger(variant?.priceClp)&&variant.priceClp>=0?variant.priceClp:null;
+  const publishedPrice=variant?.priceClp;
+  if(!Number.isInteger(publishedPrice)||publishedPrice<0)return null;
+  const personalizationPrice=variant.personalizationBasePriceClp;
+  return personalized&&Number.isInteger(personalizationPrice)?Math.max(publishedPrice,personalizationPrice):publishedPrice;
 }
 
 export function allowedVariantRows(variants,modelCode,size,design=null){

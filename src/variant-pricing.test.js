@@ -19,9 +19,11 @@ test('minimum spans eligible models and respects design colors',()=>{
  assert.equal(minimumEligibleVariantPrice(withInactive,['basic']),14990);
 });
 
-test('usa la base de personalización solo cuando corresponde',()=>{
- const variant={priceClp:19990,personalizationBasePriceClp:14990};
- assert.equal(variantPriceForPurchase(variant,false),19990);
- assert.equal(variantPriceForPurchase(variant,true),14990);
- assert.equal(variantPriceForPurchase({priceClp:19990},true),19990);
+test('la base de personalización conserva como mínimo el precio publicado',()=>{
+ const tote={modelCode:'tote',priceClp:10990,personalizationBasePriceClp:3990};
+ assert.equal(variantPriceForPurchase(tote,true),10990);
+ const polera={modelCode:'basic',priceClp:15990,personalizationBasePriceClp:18990};
+ assert.equal(variantPriceForPurchase(polera,false),15990);
+ assert.equal(variantPriceForPurchase(polera,true),18990);
+ assert.equal(variantPriceForPurchase({modelCode:'body',priceClp:11990},true),11990);
 });

@@ -9,7 +9,7 @@ function priceOverviewMarkup({total,review,published,missingBase}){
 }
 
 export function priceGuideMarkup(){
- return `<details class="price-help"><summary>Cómo leer estos precios <span aria-hidden="true">+</span></summary><div><p><strong>Mínimo con IVA</strong>Cubre el costo de la receta y el impuesto, sin margen.</p><p><strong>Catálogo</strong>Precio final para comprar diseños listos.</p><p><strong>Base personalizada</strong>Precio de la prenda para pedidos con diseño propio. Los estampados se suman aparte; sin base definida se usa el catálogo.</p><p><strong>IVA incluido</strong>La columna IVA desglosa el impuesto del catálogo o, si no está publicado, del sugerido. No se cobra otra vez.</p></div></details>`;
+ return `<details class="price-help"><summary>Cómo leer estos precios <span aria-hidden="true">+</span></summary><div><p><strong>Mínimo con IVA</strong>Cubre el costo de la receta y el impuesto, sin margen.</p><p><strong>Catálogo</strong>Precio final para comprar diseños listos.</p><p><strong>Base personalizada</strong>Base opcional para pedidos personalizados. Se usa el precio de catálogo si la base está vacía o es menor. La revisión y los estampados aplicables se suman aparte.</p><p><strong>IVA incluido</strong>La columna IVA desglosa el impuesto del catálogo o, si no está publicado, del sugerido. No se cobra otra vez.</p></div></details>`;
 }
 
 const printFields=[['front_large_clp','Frente','Grande centrado arriba'],['front_pocket_clp','Bolsillo','Izquierdo o derecho'],['back_large_clp','Espalda','Grande centrado'],['arm_clp','Brazo','Valor por brazo']];
