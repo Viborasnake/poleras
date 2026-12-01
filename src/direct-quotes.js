@@ -11,7 +11,8 @@ export const quoteStatuses = {
 export const quoteEvents = {
   created: 'Borrador creado', duplicated: 'Cotización duplicada', edited: 'Cambios guardados',
   published: 'Versión compartida', revoked: 'Enlace revocado', viewed: 'Vista por el cliente',
-  status: 'Estado actualizado', email: 'Correo enviado', order_created: 'Pedido ingresado'
+  status: 'Estado actualizado', email: 'Correo enviado', order_created: 'Pedido ingresado',
+  archived: 'Cotización archivada', restored: 'Cotización restaurada'
 };
 const currency = new Intl.NumberFormat('es-CL', {style: 'currency', currency: 'CLP', maximumFractionDigits: 0});
 const numeric = new Intl.NumberFormat('es-CL', {maximumFractionDigits: 2});

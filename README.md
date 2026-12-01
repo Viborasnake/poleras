@@ -130,3 +130,5 @@ El enlace muestra una versión comercial fija, de solo lectura, y vence al termi
 En «Estado e historial», marcar una cotización como aceptada crea un único pedido con el total y las condiciones de la versión compartida. Queda en «Pedido ingresado» con el pago pendiente. Ambos registros conservan enlaces entre sí. Para una cotización que ya estaba aceptada, «Crear pedido» permite vincularla cuando corresponda.
 
 El módulo usa la migración `direct_quotes` y la Edge Function `send-direct-quote-email`. Para habilitar el correo transaccional en otro entorno, despliega la función con `npx supabase functions deploy send-direct-quote-email` y usa los secretos existentes `RESEND_API_KEY`, `RESEND_FROM_EMAIL` y `SITE_URL`. El administrador también puede abrir el mensaje y el enlace en su aplicación de correo.
+
+«Más acciones» → «Archivar» mueve una cotización a «Archivadas», donde se puede restaurar. El historial registra ambos movimientos. Se conserva el estado comercial, el enlace compartido mantiene su vigencia y el pedido asociado sigue su propio flujo. Aplica la migración `direct_quote_archive` al publicar esta funcionalidad.

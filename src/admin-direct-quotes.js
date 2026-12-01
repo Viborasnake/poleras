@@ -1,5 +1,5 @@
 import './direct-quote.css';
-import {adminSearch, prepareAdminTable} from './admin-ui.js';
+import {adminActions, adminSearch, prepareAdminTable} from './admin-ui.js';
 import {fetchStoreSettings, defaultStoreSettings} from './store-settings.js';
 import {
   addQuoteCost, commercialQuote, dateInChile, newQuoteCalculator, newQuoteDesign, newQuoteDraft, newQuoteId,
@@ -96,6 +96,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   let emailRequest;
   let search = '';
   let filter = '';
+  let showArchived = false;
   let page = 0;
   let queryNumber = 0;
   let searchTimer;
@@ -128,6 +129,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     const today = dateInChile();
     let query = supabase.from('direct_quotes').select(listFields, {count:'exact'}).order('number', {ascending:false})
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+    query = showArchived ? query.not('archived_at', 'is', null) : query.is('archived_at', null);
     const term = search.trim().replace(/["\\%_*(),.]/g, ' ').replace(/\s+/g, ' ').trim();
     if (term) {
       const code = search.trim().match(/^(?:COT-)?0*(\d+)$/i)?.[1];
@@ -144,17 +146,26 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
       list.innerHTML = `<p>${safe(error.message)}</p>${quoteButton('Reintentar', 'list-retry')}`;
       return;
     }
-    list.innerHTML = `<p class="quote-list-count" role="status">${count} ${count === 1 ? 'cotización' : 'cotizaciones'}</p>` +
+    const archiveLabel = showArchived ? 'Restaurar' : 'Archivar';
+    const archiveAction = showArchived ? 'restore' : 'archive';
+    const countLabel = showArchived ? (count === 1 ? 'cotización archivada' : 'cotizaciones archivadas') :
+      (count === 1 ? 'cotización' : 'cotizaciones');
+    list.innerHTML = `<p class="quote-list-count" role="status">${count} ${countLabel}</p>` +
       (data.length ? `<div class="admin-table-wrap" aria-label="Listado de cotizaciones"><table class="admin-table"><thead><tr><th>Número</th><th>Cliente y trabajo</th><th>Estado</th><th>Actualizada</th><th>Acciones</th></tr></thead><tbody>
-        ${data.map(row => `<tr><th scope="row">${quoteCode(row.number)}</th><td><strong>${safe(row.client_name || 'Cliente pendiente')}</strong><small>${safe(row.description?.slice(0, 180) || '')}</small></td><td><span class="quote-state">${quoteStatuses[displayStatus(row)]}</span></td><td>${eventDate.format(new Date(row.updated_at))}</td><td><div class="quote-actions">${quoteButton('Abrir', 'open', {key:row.id,attributes:`aria-label="Abrir ${quoteCode(row.number)}"`})}${quoteButton('Duplicar', 'duplicate', {key:row.id,attributes:`aria-label="Duplicar ${quoteCode(row.number)}"`})}</div></td></tr>`).join('')}</tbody></table></div>` : '<p>No hay cotizaciones para mostrar.</p>') +
+        ${data.map(row => {
+          const code = quoteCode(row.number);
+          const actions = adminActions({id:`quote-actions-${row.id}`, name:`Más acciones para ${code}`, items:
+            quoteButton('Duplicar', 'duplicate', {key:row.id}) + quoteButton(archiveLabel, archiveAction, {key:row.id})});
+          return `<tr><th scope="row">${code}</th><td><strong>${safe(row.client_name || 'Cliente pendiente')}</strong><small>${safe(row.description?.slice(0, 180) || '')}</small></td><td><span class="quote-state">${quoteStatuses[displayStatus(row)]}</span></td><td>${eventDate.format(new Date(row.updated_at))}</td><td><div class="quote-actions">${quoteButton('Abrir', 'open', {key:row.id,attributes:`aria-label="Abrir ${code}"`})}${actions}</div></td></tr>`;
+        }).join('')}</tbody></table></div>` : '<p>No hay cotizaciones para mostrar.</p>') +
       `<div class="quote-actions">${page ? quoteButton('Página anterior','prev-page') : ''}${(page + 1) * PAGE_SIZE < count ? quoteButton('Página siguiente','next-page') : ''}</div>`;
     if (list.querySelector('table')) prepareAdminTable(list.querySelector('table'));
   }
 
   function showList(focus = false) {
     record = draft = active = null;
-    content.innerHTML = `<div class="admin-page-heading"><div><h1 tabindex="-1">Cotizaciones</h1><p>Crea propuestas directas, consulta su historial y comparte el enlace con tus clientes.</p></div>
-      <div class="admin-page-heading-actions">${quoteButton('Cargar ejemplo DTF','example')}${quoteButton('Nueva cotización','new',{primary:true})}</div></div>
+    content.innerHTML = `<div class="admin-page-heading"><div><h1 tabindex="-1">${showArchived ? 'Cotizaciones archivadas' : 'Cotizaciones'}</h1>${showArchived ? '' : '<p>Crea propuestas directas, consulta su historial y comparte el enlace con tus clientes.</p>'}</div>
+      <div class="admin-page-heading-actions">${quoteButton(showArchived ? 'Volver al listado' : 'Archivadas','toggle-archive')}${quoteButton('Cargar ejemplo DTF','example')}${quoteButton('Nueva cotización','new',{primary:true})}</div></div>
       <section class="admin-panel quote-list">${adminSearch({label:'Buscar cotización',placeholder:'Número, cliente o trabajo',input:`data-quote-search value="${safe(search)}"`})}
       <label>Estado<select class="ds-field" data-quote-filter>${quoteOptions([['','Todos los estados'], ...Object.entries(quoteStatuses)], filter)}</select></label>
       <div data-quote-list></div></section>`;
@@ -163,7 +174,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   }
 
   async function loadRecord(id) {
-    return take(supabase.from('direct_quotes').select('id,number,version,working,status,published_due,updated_at,order_id').eq('id', id).single());
+    return take(supabase.from('direct_quotes').select('id,number,version,working,status,published_due,updated_at,order_id,archived_at').eq('id', id).single());
   }
   async function loadActive(id) {
     return take(supabase.from('direct_quote_revisions').select('id,due_date,token').eq('quote_id', id).is('revoked_at', null).maybeSingle());
@@ -190,7 +201,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
   function header() {
     const status = displayStatus(record);
     selected('[data-quote-title]').textContent = record.number ? `Cotización ${quoteCode(record.number)}` : 'Nueva cotización';
-    selected('[data-quote-state]').textContent = quoteStatuses[status];
+    selected('[data-quote-state]').textContent = [quoteStatuses[status], record.archived_at && 'Archivada'].filter(Boolean).join(' · ');
     selected('[data-quote-header-actions]').innerHTML = (record.number ?
       (record.order_id ? quoteButton(`Ver pedido #${record.order_id}`,'open-order',{key:record.order_id}) : '') +
       quoteButton('Estado e historial','history') + quoteButton('Duplicar','duplicate',{key:record.id}) + quoteButton('Eliminar','delete') : '') +
@@ -341,6 +352,7 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     record.status = latest.status;
     record.published_due = latest.published_due;
     record.order_id = latest.order_id;
+    record.archived_at = latest.archived_at;
     revisionToAccept = revisions.find(revision => !revision.revoked_at)?.id;
     header();
     const next = record.order_id ? [] : (nextStatuses[displayStatus(record)] || [])
@@ -421,11 +433,29 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     }
   }
 
+  async function moveQuote(id, archive) {
+    await take(supabase.rpc('set_direct_quote_archive', {p_id:id, p_archive:archive}));
+    if (selected('[data-quote-list]')?.contains(document.activeElement)) {
+      selected('[data-quote-action="toggle-archive"]').focus();
+    }
+    clearTimeout(searchTimer);
+    page = 0;
+    await loadList();
+    info(archive ? 'Cotización archivada.' : 'Cotización restaurada.');
+  }
+
   const localActions = {
     back: () => {
       if (!confirmLeave()) return;
       if (initialQuoteId) history.replaceState(null, '', '#cotizaciones');
       showList(true);
+    },
+    'toggle-archive': () => {
+      showArchived = !showArchived;
+      clearTimeout(searchTimer);
+      page = 0;
+      showList();
+      selected('[data-quote-action="toggle-archive"]').focus();
     },
     'list-retry': loadList,
     'prev-page': () => { page--; loadList(); },
@@ -523,6 +553,8 @@ export function renderDirectQuotes({root, shell, supabase, variants, costForVari
     return quotePublicUrl(active.token);
   };
   const remoteActions = {
+    archive: id => moveQuote(id, true),
+    restore: id => moveQuote(id, false),
     new: async () => {
       settings = await settingsRequest;
       openEditor({id:newQuoteId(),status:'draft'}, null, newQuoteDraft(settings));

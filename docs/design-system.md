@@ -585,6 +585,8 @@ El visor carga los estampados publicados por el proxy de imágenes de la tienda,
 
 ### Administración: cotizaciones directas
 
+En el listado, «Abrir» queda visible por fila y «Más acciones» reúne «Duplicar» y «Archivar». «Archivadas» abre el listado donde se puede consultar el historial o usar «Restaurar» para devolver la cotización al listado principal.
+
 Los campos del editor y sus diálogos combinan superficie Raised, texto Primary y borde Control según el tema de Administración. Los deshabilitados usan superficie y texto Disabled. El foco utiliza el anillo del tema. Los selectores conservan su menú nativo y comparten la altura mínima de 48 px con los demás campos. Los correos y teléfonos opcionales se identifican en la etiqueta y se omiten del documento cuando quedan vacíos.
 
 El editor muestra cuatro secciones con selección textual y `aria-current="step"`. El resumen financiero acompaña al formulario en escritorio y sigue al contenido en pantallas estrechas. La calculadora presenta las medidas, la plancha proporcional con margen visible y sus métricas. «Añadir cálculo a la cotización» confirma una compra de material. El resumen identifica la proyección mientras ese cálculo se edita. La distribución usa Lilac/inverse para piezas numeradas y bordes Control para los límites de la plancha.
