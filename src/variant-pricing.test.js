@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {minimumEligibleVariantPrice,variantPriceForPurchase} from './variant-pricing.js';
 import {normalizeVariantRows} from '../supabase/functions/_shared/variant-selection.js';
 
+import {catalogPrintRates} from '../supabase/functions/_shared/catalog-personalization.js';
+
 const variants=[
  {id:1,modelCode:'basic',size:'M',color:'#fff000',priceClp:14990},
  {id:2,modelCode:'over',size:'M',color:'#fff000',priceClp:21990},
@@ -26,4 +28,12 @@ test('la base de personalización conserva como mínimo el precio publicado',()=
  assert.equal(variantPriceForPurchase(polera,false),15990);
  assert.equal(variantPriceForPurchase(polera,true),18990);
  assert.equal(variantPriceForPurchase({modelCode:'body',priceClp:11990},true),11990);
+});
+
+test('solo las poleras usan los sobrecargos por ubicación de un diseño',()=>{
+ const general={front_large_clp:3990,front_pocket_clp:2490,back_large_clp:4990,arm_clp:2990};
+ const design={arm_clp:0,front_pocket_clp:1800,back_large_clp:null};
+ assert.deepEqual(catalogPrintRates(design,general,'basic'),{...general,arm_clp:0,front_pocket_clp:1800});
+ assert.equal(catalogPrintRates(design,general,'tote'),general);
+ assert.equal(catalogPrintRates(design,general,'body'),general);
 });

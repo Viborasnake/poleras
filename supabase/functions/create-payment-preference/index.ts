@@ -2,7 +2,7 @@ import { catalogPoleraComposition, catalogChargeablePrints, catalogOrderConfigur
 import { printPrice } from '../_shared/print-pricing.js'
 import {designProductArtworks,modelProductSlug} from '../_shared/catalog-product-artworks.js'
 import {bodyCommerceReady,normalizeVariantRows,resolveExactVariant,variantPriceForPurchase} from '../_shared/variant-selection.js'
-import {catalogDesignForVariantSelection,catalogDesignRequiresCustomerImage,isCatalogPrintIncluded,isPetPhotoDesign,isUnmodifiedCatalogItem} from '../_shared/catalog-personalization.js'
+import {catalogPrintRates,catalogSurchargeOverrides,catalogReviewFee,catalogDesignForVariantSelection,catalogDesignRequiresCustomerImage,isCatalogPrintIncluded,isPetPhotoDesign,isUnmodifiedCatalogItem} from '../_shared/catalog-personalization.js'
 import { bankTransferDeadline } from '../_shared/bank-transfer.js'
 import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
 import { sendAdminOrderNotice, sendOrderEmail } from '../_shared/order-email.ts'
@@ -60,7 +60,7 @@ Deno.serve(async request => {
   if (variantError) return json({ error: 'No pudimos validar los precios vigentes.' }, 503)
   const normalizedVariants=normalizeVariantRows(variants||[])
   const slugs = [...new Set(items.map((item: any) => item.catalogDesignSlug).filter(Boolean))], designs = new Map<string, any>()
-  if (slugs.length) { const { data, error } = await admin.from('catalog_designs').select('id,slug,name,active,accepts_customer_image,customer_photo_subject,allowed_colors,allowed_product_colors,sample_color,product_artworks,polera_prints').in('slug', slugs); if (error) return json({ error: 'No pudimos validar los diseños.' }, 503); for (const design of data || []) if (design.active) designs.set(design.slug, design); if (slugs.some(slug => !designs.has(slug))) return json({ error: 'Uno de los diseños ya no está disponible.' }, 409) }
+  if (slugs.length) { const { data, error } = await admin.from('catalog_designs').select('id,slug,name,active,accepts_customer_image,customer_photo_subject,quality_review_fee_clp,front_large_clp,front_pocket_clp,back_large_clp,arm_clp,allowed_colors,allowed_product_colors,sample_color,product_artworks,polera_prints').in('slug', slugs); if (error) return json({ error: 'No pudimos validar los diseños.' }, 503); for (const design of data || []) if (design.active) designs.set(design.slug, design); if (slugs.some(slug => !designs.has(slug))) return json({ error: 'Uno de los diseños ya no está disponible.' }, 409) }
   if (items.some((item: any) => item.catalogDesignCustomerImage && !designs.get(item.catalogDesignSlug)?.accepts_customer_image)) return json({ error: 'Este diseño no admite una imagen del cliente.' }, 409)
   if (items.some((item: any) => item.catalogDesignSlug && catalogDesignRequiresCustomerImage(designs.get(item.catalogDesignSlug), item.catalogDesignCustomerImage))) return json({ error: 'Este diseño requiere una foto del cliente.' }, 409)
   const petPhotoItems = items.map((item: any) => isPetPhotoDesign(designs.get(item.catalogDesignSlug)))
@@ -138,11 +138,12 @@ Deno.serve(async request => {
     const catalogPrimarySide = composition?.configuration.prints[0].side
     const saveCustomerArtwork = !petPhotoItems[index] && (!design || item.catalogDesignCustomerImage)
     const basePrice = variantPriceForPurchase(variant, personalized) ?? variant.priceClp
+    const printRates = catalogPrintRates(design, storeSettings, item.modelCode)
     const printExtra = composition
-      ? printPrice(catalogChargeablePrints(configuration), printSides, storeSettings)
+      ? printPrice(catalogChargeablePrints(configuration), printSides, printRates)
       : item.modelCode === 'tote' || isCatalogPrintIncluded(item, printSides, printConfigurationCount(configuration, printSides))
-        ? 0 : printPrice(configuration, printSides, storeSettings)
-    const unit = basePrice + printExtra + (qualityReview ? qualityReviewFee : 0)
+        ? 0 : printPrice(configuration, printSides, printRates)
+    const unit = basePrice + printExtra + (qualityReview ? catalogReviewFee(design, qualityReviewFee) : 0)
     const line = unit * item.quantity
     subtotal += line
     const label = item.modelCode === 'tote' ? 'Tote bag' : item.modelCode === 'body' ? 'Body bebé' : `Polera ${model?.name || item.modelCode}`
@@ -167,7 +168,7 @@ Deno.serve(async request => {
   let order: any = null
   const paymentInstructions = transfer ? { transfer, transfer_due_at: bankTransferDeadline(now, null) } : null
   const petDetails = requestReferences.length ? { request_details: requestDetails.join('\n\n'), request_references: requestReferences } : {}
-  const priceSnapshot = { provider: paymentMethod === 'transfer' ? 'bank_transfer' : paymentMethod === 'draft' ? 'checkout_draft' : 'mercado_pago', purchase_type: purchaseType, flow_type: flowType, flow_types: flowTypes, quality_review_fee_clp: qualityReviewFee, shipping_calculated: true, shipping_quote_clp: shipping, coupon_code: coupon?.code || null }
+  const priceSnapshot = { provider: paymentMethod === 'transfer' ? 'bank_transfer' : paymentMethod === 'draft' ? 'checkout_draft' : 'mercado_pago', purchase_type: purchaseType, flow_type: flowType, flow_types: flowTypes, quality_review_fee_clp: qualityReviewFee, surcharges_by_design: catalogSurchargeOverrides(designs.values()), shipping_calculated: true, shipping_quote_clp: shipping, coupon_code: coupon?.code || null }
   const orderEmailDetails = { items: prepared, subtotal_clp: subtotal, shipping_clp: shipping, discount_clp: discount, coupon_code: coupon?.code || undefined, total_clp: total, shipping_address: address, price_snapshot: priceSnapshot }
   if (draftOrderId) {
     const { data: existing, error: existingError } = await admin.from('orders').select('id,total_clp,status,price_snapshot,payment_instructions,updated_at').eq('id', draftOrderId).eq('user_id', userData.user.id).eq('request_type', 'purchase').eq('source', 'online').in('status', ['draft', 'submitted']).maybeSingle()

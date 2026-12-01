@@ -21,7 +21,7 @@ test('Mercado Pago conserva una preferencia reutilizable y configura webhook',as
   assert.doesNotMatch(checkout,/from\('orders'\)\.delete\(\)/);
   assert.match(checkout,/const qualityReview = petPhotoItems\[index\] \|\| \(Boolean\(item\.qualityReview\) && !isUnmodifiedCatalogItem\(item\)\)/);
   assert.match(checkout,/catalogPoleraComposition\(designs.get\(item\.catalogDesignSlug\), item\.modelCode\)/);
-  assert.match(checkout,/printPrice\(catalogChargeablePrints\(configuration\), printSides, storeSettings\)/);
+  assert.match(checkout,/printPrice\(catalogChargeablePrints\(configuration\), printSides, printRates\)/);
 });
 
 test('el webhook conserva trazabilidad de reversas y contracargos',async()=>{

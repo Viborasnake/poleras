@@ -2,7 +2,7 @@ import { catalogPoleraComposition, catalogChargeablePrints, catalogOrderConfigur
 import { printPrice } from '../_shared/print-pricing.js'
 import {designProductArtworks,modelProductSlug} from '../_shared/catalog-product-artworks.js'
 import {bodyCommerceReady,normalizeVariantRows,resolveExactVariant,variantPriceForPurchase} from '../_shared/variant-selection.js'
-import {catalogDesignForVariantSelection,catalogDesignRequiresCustomerImage,isCatalogPrintIncluded,isUnmodifiedCatalogItem} from '../_shared/catalog-personalization.js'
+import {catalogPrintRates,catalogSurchargeOverrides,catalogReviewFee,catalogDesignForVariantSelection,catalogDesignRequiresCustomerImage,isCatalogPrintIncluded,isUnmodifiedCatalogItem} from '../_shared/catalog-personalization.js'
 import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
 import { normalizePrintConfiguration, printConfigurationCount } from '../_shared/print-configuration.js'
 
@@ -81,7 +81,7 @@ Deno.serve(async request => {
   const designSlugs = [...new Set(items.map((item: any) => item.catalogDesignSlug).filter(Boolean))]
   const designMap = new Map<string, any>()
   if (designSlugs.length) {
-    const { data: designs, error: designError } = await admin.from('catalog_designs').select('id,slug,name,active,accepts_customer_image,customer_photo_subject,allowed_colors,allowed_product_colors,sample_color,product_artworks,polera_prints').in('slug', designSlugs)
+    const { data: designs, error: designError } = await admin.from('catalog_designs').select('id,slug,name,active,accepts_customer_image,customer_photo_subject,quality_review_fee_clp,front_large_clp,front_pocket_clp,back_large_clp,arm_clp,allowed_colors,allowed_product_colors,sample_color,product_artworks,polera_prints').in('slug', designSlugs)
     if (designError) return json({ error: 'No pudimos validar el diseño de colección.' }, 503)
     for (const design of designs || []) if (design.active) designMap.set(design.slug, design)
     if (designSlugs.some(slug => !designMap.has(slug))) return json({ error: 'Uno de los diseños ya no está disponible.' }, 409)
@@ -104,11 +104,12 @@ Deno.serve(async request => {
     const composition = catalogPoleraComposition(design, item.modelCode)
     const printSides = composition?.printSides ?? item.printSides
     const configuration = composition ? catalogOrderConfiguration(composition, item.catalogDesignCustomerImage) : normalizePrintConfiguration(item.printConfiguration, printSides)
+    const printRates = catalogPrintRates(design, storeSettings, item.modelCode)
     const printExtra = composition
-      ? printPrice(catalogChargeablePrints(configuration), printSides, storeSettings)
+      ? printPrice(catalogChargeablePrints(configuration), printSides, printRates)
       : item.modelCode === 'tote' || isCatalogPrintIncluded(item, printSides, printConfigurationCount(configuration, printSides))
-        ? 0 : printPrice(configuration, printSides, storeSettings)
-    const qualityExtra = item.qualityReview && !isUnmodifiedCatalogItem(item) ? qualityReviewFee : 0
+        ? 0 : printPrice(configuration, printSides, printRates)
+    const qualityExtra = item.qualityReview && !isUnmodifiedCatalogItem(item) ? catalogReviewFee(design, qualityReviewFee) : 0
     const personalized = !design || Boolean(item.catalogDesignCustomerImage)
     const unitPrice = (variantPriceForPurchase(variant, personalized) ?? variant.priceClp) + printExtra + qualityExtra
     const lineTotal = unitPrice * item.quantity
@@ -169,7 +170,7 @@ Deno.serve(async request => {
     shipping_clp: shipping,
     discount_clp: discount,
     total_clp: subtotal + shipping - discount,
-    price_snapshot: { demo: true, request_id: requestId, provider: 'mercado_pago_simulation', quality_review_fee_clp: qualityReviewFee, shipping_calculated: true, shipping_quote_clp: shipping, coupon_code: coupon?.code || null },
+    price_snapshot: { demo: true, request_id: requestId, provider: 'mercado_pago_simulation', quality_review_fee_clp: qualityReviewFee, surcharges_by_design: catalogSurchargeOverrides(designMap.values()), shipping_calculated: true, shipping_quote_clp: shipping, coupon_code: coupon?.code || null },
     shipping_address: shippingAddress,
     submitted_at: now,
   }).select('id,total_clp').single()

@@ -2,7 +2,7 @@ import { catalogPoleraComposition, catalogChargeablePrints, catalogOrderConfigur
 import { printPrice } from '../_shared/print-pricing.js'
 import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
 import { designProductArtworks, modelProductSlug } from '../_shared/catalog-product-artworks.js'
-import { catalogDesignRequiresCustomerImage,isCatalogPrintIncluded } from '../_shared/catalog-personalization.js'
+import { catalogPrintRates, catalogDesignRequiresCustomerImage,isCatalogPrintIncluded } from '../_shared/catalog-personalization.js'
 import { allowedColorsForModel } from '../_shared/catalog-product-colors.js'
 import { verifyTurnstile } from '../_shared/turnstile.ts'
 import { normalizePrintConfiguration, printConfigurationCount } from '../_shared/print-configuration.js'
@@ -83,7 +83,7 @@ Deno.serve(async request => {
 
   let design: any = null
   if (catalogDesignSlug) {
-    const { data, error } = await admin.from('catalog_designs').select('id,slug,name,active,accepts_customer_image,customer_photo_subject,product_artworks,polera_prints,allowed_colors,allowed_product_colors').eq('slug', catalogDesignSlug).maybeSingle()
+    const { data, error } = await admin.from('catalog_designs').select('id,slug,name,active,accepts_customer_image,customer_photo_subject,quality_review_fee_clp,front_large_clp,front_pocket_clp,back_large_clp,arm_clp,product_artworks,polera_prints,allowed_colors,allowed_product_colors').eq('slug', catalogDesignSlug).maybeSingle()
     if (error || !data?.active) return json({ error: 'El diseño elegido ya no está disponible.' }, 409)
     if (data.accepts_customer_image && data.customer_photo_subject !== 'people') return json({ error: 'Vuelve al estudio para adjuntar las fotos de tu mascota y continuar al pago.' }, 409)
     if (customerImage && !data.accepts_customer_image) return json({ error: 'Este diseño no acepta una imagen del cliente.' }, 409)
@@ -103,10 +103,11 @@ Deno.serve(async request => {
   const composition = catalogPoleraComposition(design, model.code)
   const printSides = composition?.printSides ?? requestedSides
   const configuration = composition ? catalogOrderConfiguration(composition, customerImage) : normalizePrintConfiguration(product.printConfiguration, printSides)
+  const printRates = catalogPrintRates(design, storeSettings, model.code)
   const printExtra = composition
-    ? printPrice(catalogChargeablePrints(configuration), printSides, storeSettings)
+    ? printPrice(catalogChargeablePrints(configuration), printSides, printRates)
     : model.code === 'tote' || isCatalogPrintIncluded({ catalogDesignSlug, catalogDesignCustomerImage: customerImage }, printSides, printConfigurationCount(configuration, printSides))
-      ? 0 : printPrice(configuration, printSides, storeSettings)
+      ? 0 : printPrice(configuration, printSides, printRates)
 
   const basePrice = variantPriceForPurchase({ priceClp: Number(variant.price_clp), personalizationBasePriceClp: Number.isInteger(variant.personalization_base_price_clp) ? Number(variant.personalization_base_price_clp) : null }, purchaseType === 'personalized') ?? Number(variant.price_clp)
   const total = basePrice + printExtra

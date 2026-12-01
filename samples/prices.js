@@ -4,7 +4,7 @@ import '../src/admin-dark.css';
 import '../src/admin-prices.css';
 import '../src/admin-workspace.css';
 import {bindAdminActions,prepareAdminTable} from '../src/admin-ui.js';
-import {wirePriceFilters,wirePriceSettingForm} from '../src/admin-prices-panel.js';
+import {wirePriceFilters,wirePriceSettingForm,wirePrintPriceProduct} from '../src/admin-prices-panel.js';
 import {markup,prepared,children} from './price-fixture.js';
 
 const root=document.querySelector('#fixture');
@@ -13,6 +13,7 @@ root.innerHTML=`<div class="admin-layout"><aside class="admin-sidebar"><a class=
 root.querySelectorAll('.admin-table').forEach(prepareAdminTable);
 bindAdminActions(root);
 wirePriceFilters(root,prepared,children);
+wirePrintPriceProduct(root,[{slug:'poleras',name:'Poleras'},{slug:'totebags',name:'Tote Bags'},{slug:'bodys',name:'Bodys'}]);
 const prices={quality_review_fee_clp:2990,front_large_clp:2990,front_pocket_clp:1990,back_large_clp:3990,arm_clp:1990};
 let fail=false;
 const wait=()=>new Promise(resolve=>setTimeout(resolve,350));

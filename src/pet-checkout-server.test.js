@@ -21,11 +21,11 @@ const petItem = {
   petPersonalization: { name: 'Nala', notes: 'Conservar sus manchas.', references: [photo] },
 };
 
-function checkoutFixture({ fee = 2990, files = [photo.path] } = {}) {
+function checkoutFixture({ fee = 2990, designFee = null, files = [photo.path] } = {}) {
   const rows = {
     orders: [], payments: [], order_items: [], order_status_history: [],
     product_variants: [{ id: 1, sku: 'B-M', size: 'M', color_name: 'Blanco', color_hex: '#ffffff', price_clp: 15990, personalization_base_price_clp: 13990, active: true, product_models: { code: 'basic', name: 'Básica', active: true } }],
-    catalog_designs: [{ id: 2, slug: 'la-playera', name: 'La Playera', active: true, accepts_customer_image: true, customer_photo_subject: 'pets', product_artworks: { poleras: 'playera.webp' } }],
+    catalog_designs: [{ id: 2, slug: 'la-playera', name: 'La Playera', active: true, accepts_customer_image: true, customer_photo_subject: 'pets', quality_review_fee_clp: designFee, product_artworks: { poleras: 'playera.webp' } }],
     storefront_settings: [{ id: true, quality_review_fee_clp: fee }],
   };
   const client = {
@@ -97,6 +97,16 @@ test('Mercado Pago cobra la variante más la revisión configurada y guarda la f
   assert.equal(fixture.rows.orders[0].request_references[0].path, photo.path);
   assert.match(fixture.rows.orders[0].request_details, /Nala.*Conservar sus manchas/s);
   assert.equal(fixture.rows.orders[0].price_snapshot.flow_type, 'pet_personalization');
+});
+
+test('el checkout conserva una revisión propia de $0 y hereda la tarifa general cuando falta', async () => {
+  for (const [designFee,total] of [[0,15990],[1500,17490],[null,19980]]) {
+    const fixture = checkoutFixture({ fee: 3990, designFee });
+    const response = await fixture.pay('draft');
+    assert.equal(response.status, 201);
+    assert.equal((await response.json()).totalClp, total);
+    assert.equal(fixture.rows.order_items[0].unit_price_clp, total);
+  }
 });
 
 test('transferencia conserva el costo y el plazo de 60 minutos desde el primer intento', async () => {

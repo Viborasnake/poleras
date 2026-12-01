@@ -78,3 +78,7 @@
 @media(max-width:760px){.admin-prices-page .admin-page-heading{align-items:flex-start;flex-direction:column;gap:14px}.price-print-fields{grid-template-columns:1fr 1fr}.price-services>summary{flex-wrap:wrap;padding:16px}.price-services>summary>span:nth-child(2){flex:1;min-width:0}.price-services-toggle{margin-left:54px}.price-services-content{padding:0 16px 16px}.price-products-panel .price-table-heading{align-items:flex-start;flex-direction:column;padding:18px 16px 12px;gap:16px}.price-help{padding:8px 16px}}
 @media(max-width:420px){.price-overview button{padding:14px 12px;gap:6px}.price-overview button>span{font-size:14px;line-height:1.4}.price-overview button>i{right:10px;top:10px}.price-overview button>small{display:none}.price-help>div{grid-template-columns:1fr}.price-print-fields{grid-template-columns:1fr}.price-service-card footer{align-items:stretch;flex-direction:column}.price-service-card .admin-form-status{flex:auto}.price-service-card footer>button{width:100%}}
 @media(max-width:760px){.price-services-toggle{margin-left:0;gap:0}.price-services-toggle>span,.price-services[open] .price-services-open{display:none}.price-services>summary>span:nth-child(2){flex:1 1 0}.price-services-icon{width:36px;height:36px}}
+
+#design-review-price-form{padding-top:0}
+#design-review-price-form[hidden],#design-review-price-form [hidden]{display:none}
+#design-review-price-form .price-print-fields{margin-block:14px}

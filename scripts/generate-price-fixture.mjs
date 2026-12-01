@@ -1,6 +1,6 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import {priceGuideMarkup,priceServicesMarkup,priceTableToolsMarkup} from '../src/admin-prices-panel.js';
+import {designReviewPriceMarkup,priceGuideMarkup,priceServicesMarkup,priceTableToolsMarkup} from '../src/admin-prices-panel.js';
 
 // Run only the real price view with synthetic records and inert integrations.
 // The browser fixture never imports authentication or a database client.
@@ -17,8 +17,8 @@ const products=[
 ].map(product=>({...product,kind:'garment',vat_percent:19}));
 const variantFor=product=>[{id:`variant-${product.id}`,size:product.id===3?'L':'M',price_clp:product.confirmed_price_clp||0}];
 let markup='';
-const sandbox=vm.createContext({safe,priceGuideMarkup,priceServicesMarkup,priceTableToolsMarkup,
- adminData:{supplierProducts:products,supplierCategories:categories},
+const sandbox=vm.createContext({safe,designReviewPriceMarkup,priceGuideMarkup,priceServicesMarkup,priceTableToolsMarkup,
+ adminData:{supplierProducts:products,supplierCategories:categories,designs:[]},
  supplierProductCalculation:product=>({base:product.base,suggested:Math.ceil(product.base*2.4/10)*10}),
  supplierProductVariants:variantFor,priceCreatesVariants:()=>true,
  supplierProductDisplayName:product=>product.name,
@@ -27,7 +27,7 @@ const sandbox=vm.createContext({safe,priceGuideMarkup,priceServicesMarkup,priceT
  minimumPriceWithVat:(base,vat)=>Math.ceil(base*(1+vat/100)),
  money:value=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(value),
  shell:content=>{markup=content},root:{querySelectorAll:()=>[],querySelector:()=>({remove(){}})},
- wireReviewPrice(){},wirePrintPrices(){},wirePriceTable(){},
+ currentProductArtworks:()=>({}),wireDesignReviewPricing(){},wireReviewPrice(){},wirePrintPrices(){},wirePriceTable(){},
 });
 for(const name of ['pageHeading','priceMetrics','priceWorkflowState','pricesView']){
  const start=source.indexOf(`function ${name}(`),next=source.indexOf('\nfunction ',start+1);

@@ -16,6 +16,30 @@ export function catalogDesignAllowsBasePurchase(design){
   return acceptsCustomerImage(design)&&customerPhotoSubject(design)==='people';
 }
 
+export const CATALOG_PRINT_RATE_KEYS=['front_large_clp','front_pocket_clp','back_large_clp','arm_clp'];
+export const CATALOG_SURCHARGE_KEYS=['quality_review_fee_clp',...CATALOG_PRINT_RATE_KEYS];
+
+function catalogSurcharge(design,key,generalValue){
+  const fee=design?.[key];
+  return Number.isInteger(fee)&&fee>=0&&fee<=1000000?fee:generalValue;
+}
+
+export function catalogReviewFee(design,generalFee){
+  return catalogSurcharge(design,'quality_review_fee_clp',generalFee);
+}
+
+export function catalogPrintRates(design,generalRates,modelCode){
+  if(!design||modelCode==='tote'||modelCode==='body')return generalRates;
+  return Object.fromEntries(CATALOG_PRINT_RATE_KEYS.map(key=>[key,catalogSurcharge(design,key,generalRates?.[key])]));
+}
+
+export function catalogSurchargeOverrides(designs){
+  return Object.fromEntries([...designs].flatMap(design=>{
+    const entries=CATALOG_SURCHARGE_KEYS.filter(key=>design[key]!=null).map(key=>[key,design[key]]);
+    return entries.length?[[design.id,Object.fromEntries(entries)]]:[];
+  }));
+}
+
 export function isPetPhotoDesign(design){
   return acceptsCustomerImage(design)&&customerPhotoSubject(design)==='pets';
 }
