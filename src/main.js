@@ -118,6 +118,7 @@ function renderSizeGuide(guide,kind){
  const reference=sizeGuideReferences[kind];
  const isTote=kind==='tote',isBody=kind==='body';
  const lengthLabel=isTote?'Alto':'Largo';
+ const rows=isTote?reference.rows.filter(([size])=>eligibleVariants(kind,size).length):reference.rows;
  guide.querySelector('#size-guide-product').value=kind;
  guide.querySelector('.measure-visual').hidden=isTote||isBody;
  guide.querySelector('.measure-tip').textContent=isTote
@@ -129,11 +130,11 @@ function renderSizeGuide(guide,kind){
  guide.querySelector('.visual-size-table').innerHTML=`<table>
   <caption class="sr-only">Medidas de referencia para ${reference.name}</caption>
   <thead><tr><th scope="col">Talla</th><th scope="col">Ancho (cm)</th><th scope="col">${lengthLabel} (cm)</th></tr></thead>
-  <tbody>${reference.rows.map(([size,width,length])=>`<tr><th scope="row">${size}</th><td>${width}</td><td>${length}</td></tr>`).join('')}</tbody>
+  <tbody>${rows.map(([size,width,length])=>`<tr><th scope="row">${isTote?escapeText(sizeLabel(kind,size)):size}</th><td>${width}</td><td>${length}</td></tr>`).join('')}</tbody>
  </table>`;
  guide.querySelector('.measure-note').innerHTML=reference.source
   ?`Medidas de referencia. Pueden variar según la prenda.${reference.inferred?' Los rangos de meses son aproximados.':''} <a href="${reference.url}" target="_blank" rel="noopener noreferrer">Ficha de ${reference.source}</a>.`
-  :'La talla L de la tienda corresponde a G en esta guía.';
+  :isTote?'':'La talla L de la tienda corresponde a G en esta guía.';
 }
 const products={basic:{name:'Básica',family:'men',price:14990,sizes:[...garmentSizes]},over:{name:'Oversize',family:'men',price:21990,sizes:[...garmentSizes]},woman:{name:'Básica mujer',family:'women',price:14990,sizes:[...garmentSizes]},kids:{name:'Niños',family:'kids',price:8990,sizes:[]},body:{name:'Body bebé',family:'body',price:null,sizes:[]},tote:{name:'Tote bag',family:'tote',price:8990,prices:{M:8990,L:9900},sizes:['M','L']}};
 const productFamilies=[
@@ -149,7 +150,7 @@ const designSupportsProduct=(design,kind)=>!design||Boolean(designForProduct(des
 const familyPrice=(family,personalized=false)=>{
  const eligible=productsForFamily(family).flatMap(([kind])=>eligibleVariants(kind,null,selectedCatalogDesign()));
  const prices=eligible.map(variant=>variantPriceForPurchase(variant,personalized)).filter(Number.isInteger);
- return prices.length?catalogPriceWithPrints(Math.min(...prices),selectedCatalogDesign(),productsForFamily(family)[0]?.[0]):null;
+ return prices.length?catalogPriceWithPrints(Math.min(...prices),selectedCatalogDesign(),productsForFamily(family)[0]?.[0])+(isPayingForPet()?qualityReviewFee():0):null;
 };
 let variantRows=[];
 let variantLoadStatus='loading';
@@ -199,7 +200,13 @@ const samePlace=(a,b)=>String(a).localeCompare(String(b),'es',{sensitivity:'base
 function communesForRegion(regionName){const matchedRegion=chileRegions.find(region=>samePlace(region,regionName));const regionId=chileRegionIds[matchedRegion];if(!regionId)return communes.map(commune=>commune.name);const provinceIds=new Set(provinces.filter(province=>province.regionId===regionId).map(province=>province.id));return communes.filter(commune=>provinceIds.has(commune.provinceId)).map(commune=>commune.name)}
 const money=n=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(n);
 const priceLabel=value=>value==null?'Precio por confirmar':`Desde ${money(value)}`;
-const sizePriceLabel=(kind,size,design,personalized=false)=>{const prices=[...new Set(eligibleVariants(kind,size,design).map(row=>variantPriceForPurchase(row,personalized)).filter(Number.isInteger))];return prices.length?prices.length===1?money(prices[0]):priceLabel(Math.min(...prices)):'Sin precio';};
+function studioOptionPrice(price,design,kind){
+ return isPayingForPet()&&Number.isInteger(price)?catalogPriceWithPrints(price,design,kind)+qualityReviewFee():price;
+}
+function sizePriceLabel(kind,size,design,personalized=false){
+ const prices=[...new Set(eligibleVariants(kind,size,design).map(row=>studioOptionPrice(variantPriceForPurchase(row,personalized),design,kind)).filter(Number.isInteger))];
+ return prices.length?prices.length===1?money(prices[0]):priceLabel(Math.min(...prices)):'Sin precio';
+}
 const fixedChileHolidays=new Set(['01-01','05-01','05-21','06-21','06-29','07-16','08-15','09-18','09-19','10-12','10-31','11-01','12-08','12-25']);
 function easterSunday(year){const a=year%19,b=Math.floor(year/100),c=year%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),month=Math.floor((h+l-7*m+114)/31),day=(h+l-7*m+114)%31+1;return new Date(year,month-1,day)}
 function isChileHoliday(date){const key=`${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;if(fixedChileHolidays.has(key))return true;const easter=easterSunday(date.getFullYear()),difference=Math.round((new Date(date.getFullYear(),date.getMonth(),date.getDate())-easter)/86400000);return difference===-2||difference===-1}
@@ -1262,7 +1269,7 @@ petCollectionOptions.addEventListener('change',event=>{
 petCollectionChoice.addEventListener('click',async()=>{
  const focusStyle=()=>petCollectionChoice.focus({preventScroll:true});
  petCollectionPicker.disabled=true;
- try{await chooseCatalogDesign(petCollectionChoice,{preselectProduct:true})}
+ try{await chooseCatalogDesign(petCollectionChoice,{mode:'ready'})}
  finally{petCollectionPicker.disabled=false}
  if(studio.open)studio.addEventListener('close',focusStyle,{once:true});
  else focusStyle();
@@ -1860,7 +1867,7 @@ catalogSection.querySelector('.catalog-actions').addEventListener('change',event
  selectedCatalogProduct=select.value;
  renderCatalogWithMotion().then(()=>catalogSection.querySelector('select[data-catalog-product]')?.focus());
 });
-async function chooseCatalogDesign(button,{preselectProduct=false}={}){
+async function chooseCatalogDesign(button,{mode='browse'}={}){
   if(!button||button.disabled)return;
   if(!catalogAvailable){toast('El catálogo publicado no está disponible. Vuelve a intentarlo más tarde.','error');return}
   const design=catalogDesigns.find(item=>item.id===button.dataset.design);if(!design)return;
@@ -1878,19 +1885,18 @@ async function chooseCatalogDesign(button,{preselectProduct=false}={}){
     const artwork=await prepareCatalogArtwork(design,kind);
     state.catalogDesignName=design.name;state.catalogDesign=design.name;state.catalogDesignSlug=design.id;
     applyCatalogDesignPurchaseMode(design,'personalized');
+    if(state.catalogDesignCustomerImage){
+     detailsDisclosure=createDisclosureState();
+     detailsDisclosureScope='';
+    }
     state.kind=kind;state.size=products[kind].sizes[0]||'';state.color=normalizeSampleColor(design.sampleColor);
     reconcileVariant(design.sampleColor,true);
     if(state.petRequest?.designId!==design.id||state.petRequest?.orderId)state.petRequest=newPetRequest(design.id);
     applyCatalogArtwork(artwork);
-    if(preselectProduct){
-     ensureDetailsDisclosure();
-     detailsDisclosure.confirmed.product=productFamilyForKind(kind);
-     detailsDisclosure.active=null;
-    }
     persistDraft();
     syncPreview();
     catalogDialog.close();designDialog.close();
-    openStudio(preselectProduct?'ready':'browse');
+    openStudio(mode);
   }catch(error){console.warn('No pudimos abrir el diseño del catálogo:',error);toast('No pudimos abrir este diseño. Vuelve a intentarlo.')}finally{loading.remove();button.disabled=false;button.classList.remove('is-preparing');button.removeAttribute('aria-busy')}
 }
 let requestedDesignOpened=false;
@@ -2239,7 +2245,6 @@ function detailsCanContinue(){
  return result.complete||result.pending==='side'&&steps.find(step=>step.id==='side')?.valid;
 }
 function mountStudioDetails(container){
- ensureDetailsDisclosure();
  if(!studioDetailIncludesPrintPlacement(state.catalogDesignSlug))container.querySelector('.print-placement-block')?.remove();
  const grid=container.querySelector('.details-grid');
  if(grid){while(grid.firstChild)grid.before(grid.firstChild);grid.remove();}
@@ -2255,8 +2260,9 @@ function mountStudioDetails(container){
  }
  const price=container.querySelector('.studio-price-summary');group.after(price);
  if(!['product','model','size','color'].every(id=>Object.hasOwn(detailsDisclosure.confirmed,id))){
-  price.querySelector('strong').textContent=priceLabel(catalogPriceWithPrints(productPrice(state.kind,null),selectedCatalogDesign(),state.kind));
-  price.querySelector('small').textContent='Confirma producto, modelo, talla y color para ver el precio de tu selección.';
+  const design=selectedCatalogDesign(),paidPet=isPayingForPet(),base=productPrice(state.kind,null,null,design,paidPet);
+  price.querySelector('strong').textContent=!Object.hasOwn(detailsDisclosure.confirmed,'product')?'Elige un producto':priceLabel(paidPet?studioOptionPrice(base,design,state.kind):catalogPriceWithPrints(base,design,state.kind));
+  price.querySelector('small').textContent=paidPet?'Incluye la revisión de la foto. Confirma la talla y el color para ver tu total.':'Confirma producto, modelo, talla y color para ver el precio de tu selección.';
  }else if(studioDetailIncludesPrintPlacement(state.catalogDesignSlug)&&!Object.hasOwn(detailsDisclosure.confirmed,'side')){
   const variant=resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign()).variant;
   const personalized=currentPurchaseType()==='personalized',reviewRequired=Boolean(state.qualityReview||failingSides().length),current=variant?currentPrintPricing(variantPriceForPurchase(variant,personalized),reviewRequired?QUALITY_ADJUSTMENT_CLP:0):null;
@@ -2397,16 +2403,17 @@ function renderStep(){
  const ctas=['Ver resumen',whatsappPurchase?purchaseMethodLabel('whatsapp',{purchaseType:currentPurchaseType()}):'Añadir al carro','Confirmar pedido'];next.textContent=state.catalogDesignCustomerImage?(selectedCatalogDesign()?.customerPhotoSubject==='people'?'Continuar · Tu foto':'Continuar · Foto de tu mascota'):ctas[state.step-1];
  let html='';
  if(state.step===1){
+  ensureDetailsDisclosure();
   const activeFamily=productFamilyForKind(state.kind),source=selectedCatalogDesign(),available=([id])=>designSupportsProduct(source,id)&&eligibleVariants(id,null,source).length>0;
   const colorOptions=[...new Map(eligibleVariants(state.kind,state.size,source).map(variant=>[variant.color,[variant.color,variant.colorName]])).values()].sort((a,b)=>colorDisplayRank(a[1])-colorDisplayRank(b[1])||String(a[1]).localeCompare(String(b[1]),'es'));
   const familyOptions=productFamilies.filter(family=>productsForFamily(family.id).some(available));
   const familyCards=familyOptions.map(family=>{
-   const enabled=productsForFamily(family.id).some(available);
-   return enabled?`<button type="button" class="${activeFamily===family.id?'selected':''}" data-product-family="${family.id}" aria-pressed="${activeFamily===family.id}"><span class="family-heading"><span class="family-kicker">${family.kicker}</span>${productFamilyIcon(family.id)}</span><strong>${family.name}</strong><span class="family-description">${family.description}</span><small class="family-price">${priceLabel(familyPrice(family.id,personalizedSelection))}</small></button>`:`<div class="product-family-unavailable"><span class="family-heading"><span class="family-kicker">${family.kicker}</span>${productFamilyIcon(family.id)}</span><strong>${family.name}</strong><span class="family-description">${family.description}</span><small class="family-price">Próximamente · Precio por confirmar</small></div>`;
+   const enabled=productsForFamily(family.id).some(available),selected=detailsDisclosure.confirmed.product===family.id;
+   return enabled?`<button type="button" class="${selected?'selected':''}" data-product-family="${family.id}" aria-pressed="${selected}"><span class="family-heading"><span class="family-kicker">${family.kicker}</span>${productFamilyIcon(family.id)}</span><strong>${family.name}</strong><span class="family-description">${family.description}</span><small class="family-price">${priceLabel(familyPrice(family.id,personalizedSelection))}</small></button>`:`<div class="product-family-unavailable"><span class="family-heading"><span class="family-kicker">${family.kicker}</span>${productFamilyIcon(family.id)}</span><strong>${family.name}</strong><span class="family-description">${family.description}</span><small class="family-price">Próximamente · Precio por confirmar</small></div>`;
   }).join('');
   const modelOptions=productsForFamily(activeFamily).filter(available);
   const purchaseModeChoice=catalogDesignAllowsBasePurchase(source)?`<section class="catalog-purchase-mode"><div class="catalog-purchase-mode-options" role="group" aria-label="Versión del diseño"><button type="button" data-catalog-purchase-mode="base" aria-pressed="${state.catalogDesignPurchaseMode==='base'}" class="${state.catalogDesignPurchaseMode==='base'?'selected':''}"><span aria-hidden="true">✓</span><strong>Comprar tal cual</strong><small>Recibe el diseño original que ves en la muestra.</small></button><button type="button" data-catalog-purchase-mode="personalized" aria-pressed="${state.catalogDesignPurchaseMode==='personalized'}" class="${state.catalogDesignPurchaseMode==='personalized'?'selected':''}"><span aria-hidden="true">☺</span><strong>Personalizar con tus fotos</strong><small>Cambiamos los rostros por tu familia, amigos o colegas.</small></button></div></section>`:'';
-  html=`<span class="eyebrow">PASO 1 · DETALLES</span><h2>${state.catalogDesignPurchaseMode==='base'?'Elige tu producto.':'Elige qué quieres personalizar.'}</h2>${purchaseModeChoice}<section class="detail-block product-family-block"><div class="detail-heading"><strong>Elige un producto</strong><small>Después define modelo, talla y color</small></div><div class="product-family-options" role="group" aria-label="Tipo de producto">${familyCards}</div></section><section class="detail-block model-block"><div class="detail-heading"><strong>${activeFamily==='tote'?'Formato':'Modelo'}</strong><small>Precio base ${personalizedSelection?'de personalización':''}</small></div><div class="product-options">${modelOptions.map(([id,item])=>`<button type="button" class="${state.kind===id?'selected':''}" data-product="${id}"><strong>${item.name}</strong><span class="model-price">${priceLabel(productPrice(id,null,null,source,personalizedSelection))}</span></button>`).join('')}</div></section><div class="details-grid"><section class="detail-block color-block"><div class="detail-heading"><strong>${state.kind==='tote'?'Tela':'Color'}</strong><small>${colorOptions.length===1?'Única opción':'Elige uno'}</small></div><div class="colors" role="group" aria-label="Color del producto">${colorOptions.map(([color,name])=>`<button type="button" aria-label="${escapeText(name)}" aria-pressed="${state.color===color}" data-color="${color}" style="--swatch:${color}" class="${state.color===color?'chosen':''}"><i aria-hidden="true"></i><span>${escapeText(name)}</span></button>`).join('')}</div>${!colorOptions.length?`<p class="field-note" role="status">${variantLoadStatus==='loading'?'Cargando colores disponibles…':'No hay colores disponibles para esta talla y diseño.'}</p>`:''}</section><section class="detail-block size-block"><div class="detail-heading"><strong>${state.kind==='kids'?'Edad':state.kind==='body'?'Edad':'Talla'}</strong><button type="button" class="size-guide-trigger" id="open-size-guide"><span class="size-guide-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 16 16V4m-5 5 5-5 5 5"/><path d="M5 14v5h14v-5"/></svg></span><span class="size-guide-label">Guía de tallas</span><i aria-hidden="true">›</i></button></div><div class="sizes ${adultShirtKinds.has(state.kind)?'named-garment-sizes':''}">${p.sizes.map(size=>`<button type="button" data-size="${size}" class="${state.size===size?'selected':''}" aria-pressed="${state.size===size}"><span class="size-name">${sizeLabel(state.kind,size)}</span><small class="size-price">${sizePriceLabel(state.kind,size,source,personalizedSelection)}</small></button>`).join('')}</div></section></div><div class="studio-price-summary" aria-live="polite"><div><span>Precio de tu selección</span><strong>${selectedVariant?money(pricing.total):'Elige talla y color'}</strong></div>${selectedVariant?`<small>Producto ${money(selectedPrice)} · Estampado ${pricing.print?`+${money(pricing.print)}`:'incluido'}${qualityReview?` · Revisión +${money(QUALITY_ADJUSTMENT_CLP)}`:''}</small>`:'<small>El precio final depende de la talla, el color y el estampado.</small>'}</div><section class="detail-block print-placement-block">${printSidesHtml()}</section>`;
+  html=`<span class="eyebrow">PASO 1 · DETALLES</span><h2>${state.catalogDesignPurchaseMode==='base'?'Elige tu producto.':'Elige qué quieres personalizar.'}</h2>${purchaseModeChoice}<section class="detail-block product-family-block"><div class="detail-heading"><strong>Elige un producto</strong><small>Después define modelo, talla y color</small></div><div class="product-family-options" role="group" aria-label="Tipo de producto">${familyCards}</div></section><section class="detail-block model-block"><div class="detail-heading"><strong>${activeFamily==='tote'?'Formato':'Modelo'}</strong><small>Precio base ${personalizedSelection?'de personalización':''}</small></div><div class="product-options">${modelOptions.map(([id,item])=>`<button type="button" class="${state.kind===id?'selected':''}" data-product="${id}"><strong>${item.name}</strong><span class="model-price">${priceLabel(studioOptionPrice(productPrice(id,null,null,source,personalizedSelection),source,id))}</span></button>`).join('')}</div></section><div class="details-grid"><section class="detail-block color-block"><div class="detail-heading"><strong>${state.kind==='tote'?'Tela':'Color'}</strong><small>${colorOptions.length===1?'Única opción':'Elige uno'}</small></div><div class="colors" role="group" aria-label="Color del producto">${colorOptions.map(([color,name])=>`<button type="button" aria-label="${escapeText(name)}" aria-pressed="${state.color===color}" data-color="${color}" style="--swatch:${color}" class="${state.color===color?'chosen':''}"><i aria-hidden="true"></i><span>${escapeText(name)}</span></button>`).join('')}</div>${!colorOptions.length?`<p class="field-note" role="status">${variantLoadStatus==='loading'?'Cargando colores disponibles…':'No hay colores disponibles para esta talla y diseño.'}</p>`:''}</section><section class="detail-block size-block"><div class="detail-heading"><strong>${state.kind==='kids'?'Edad':state.kind==='body'?'Edad':'Talla'}</strong><button type="button" class="size-guide-trigger" id="open-size-guide"><span class="size-guide-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 16 16V4m-5 5 5-5 5 5"/><path d="M5 14v5h14v-5"/></svg></span><span class="size-guide-label">Guía de tallas</span><i aria-hidden="true">›</i></button></div><div class="sizes ${adultShirtKinds.has(state.kind)?'named-garment-sizes':''}">${p.sizes.map(size=>`<button type="button" data-size="${size}" class="${state.size===size?'selected':''}" aria-pressed="${state.size===size}"><span class="size-name">${sizeLabel(state.kind,size)}</span><small class="size-price">${sizePriceLabel(state.kind,size,source,personalizedSelection)}</small></button>`).join('')}</div></section></div><div class="studio-price-summary" aria-live="polite"><div><span>Precio de tu selección</span><strong>${selectedVariant?money(pricing.total):'Elige talla y color'}</strong></div>${selectedVariant?`<small>Producto ${money(selectedPrice)} · Estampado ${pricing.print?`+${money(pricing.print)}`:'incluido'}${qualityReview?` · Revisión +${money(QUALITY_ADJUSTMENT_CLP)}`:''}</small>`:'<small>El precio final depende de la talla, el color y el estampado.</small>'}</div><section class="detail-block print-placement-block">${printSidesHtml()}</section>`;
  }
  if(state.step===1&&!state.catalogDesign&&failingSides().length){const names=[...includedSides().filter(side=>state.assessments[side]&&!state.assessments[side].qualifies).map(side=>sideNames[side].toLowerCase()),...state.additionalPrints.filter(item=>item.assessment&&!item.assessment.qualifies).map(item=>item.configuration.placement.startsWith('sleeve_')?'brazo':'bolsillo')].join(' y ');html+=`<aside class="quality-inline-notice" role="status"><strong>Revisión técnica necesaria</strong><p>El archivo de ${names} podría verse pixelado al imprimir. Lo revisaremos antes de producirlo; el ajuste se verá desglosado en el resumen.</p><span>+${money(QUALITY_ADJUSTMENT_CLP)}</span></aside>`}
  const catalogComposition=state.step===2&&catalogPoleraComposition(selectedCatalogDesign(),state.kind);
@@ -2434,7 +2441,7 @@ function renderStep(){
  }
  if(state.step===1&&state.kind==='tote')stepContent.querySelector('.size-block .sizes')?.classList.add('named-tote-sizes');
  if(state.step===1&&state.catalogDesign){
-  if(state.kind==='tote'){
+  if(state.kind==='tote'&&(!state.catalogDesignCustomerImage||detailsDisclosure.confirmed.product==='tote')){
    stepContent.querySelector('h2').textContent='Elige tu tote bag.';
    const locked=stepContent.querySelector('.locked-color span');if(locked)locked.textContent='Tela natural para este diseño.';
   }

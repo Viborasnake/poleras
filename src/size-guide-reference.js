@@ -12,5 +12,5 @@ export const sizeGuideReferences={
   rows:[['3/4 años',32,46],['5/6 años',35,50],['7/8 años',39,54],['9/10 años',43,58],['11/12 años',46,62]],
  },
  body:{name:'Body bebé',source:'Roly HONEY',url:'https://roly.eu/en/model_BD7200',rows:[['0–3 meses',19,36],['3–6 meses',21,38],['6–12 meses',25,42],['12–24 meses',27,44]],inferred:true},
- tote:{name:'Tote bag',source:null,url:null,rows:[['S',30,30],['M',35,45],['G (L)',45,45]]},
+ tote:{name:'Tote bag',source:null,url:null,rows:[['S',30,30],['M',35,45],['L',45,45]]},
 };

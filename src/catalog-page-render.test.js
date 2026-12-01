@@ -52,13 +52,13 @@ test('design SEO has a canonical URL and Product structured data',()=>{
   assert.equal(json.offers.priceCurrency,'CLP');
 });
 
-test('tote SEO muestra bolsa, tallas y precio propios sin polera',()=>{
+test('tote SEO muestra el precio vigente sin anunciar tallas ni precios fijos',()=>{
   const tote={...data,product:{slug:'totebags',name:'Totebags'},basePrice:8990};
   const html=renderCatalogPage(tote);
   assert.match(html,/seo-tote-stage/);
   assert.match(html,/tote bag/i);
   assert.match(html,/\$8\.990/);
-  assert.match(html,/\$9\.900/);
+  assert.doesNotMatch(html,/Talla L|\$9\.900/);
   assert.doesNotMatch(html,/polera 3D|Precio base de polera/);
 });
 
