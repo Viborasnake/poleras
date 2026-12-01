@@ -21,11 +21,11 @@ const petItem = {
   petPersonalization: { name: 'Nala', notes: 'Conservar sus manchas.', references: [photo] },
 };
 
-function checkoutFixture({ fee = 2990, designFee = null, files = [photo.path] } = {}) {
+function checkoutFixture({ fee = 2990, designFee = null, subject = 'pets', files = [photo.path] } = {}) {
   const rows = {
     orders: [], payments: [], order_items: [], order_status_history: [],
     product_variants: [{ id: 1, sku: 'B-M', size: 'M', color_name: 'Blanco', color_hex: '#ffffff', price_clp: 15990, personalization_base_price_clp: 13990, active: true, product_models: { code: 'basic', name: 'Básica', active: true } }],
-    catalog_designs: [{ id: 2, slug: 'la-playera', name: 'La Playera', active: true, accepts_customer_image: true, customer_photo_subject: 'pets', quality_review_fee_clp: designFee, product_artworks: { poleras: 'playera.webp' } }],
+    catalog_designs: [{ id: 2, slug: 'la-playera', name: 'La Playera', active: true, accepts_customer_image: true, customer_photo_subject: subject, quality_review_fee_clp: designFee, product_artworks: { poleras: 'playera.webp' } }],
     storefront_settings: [{ id: true, quality_review_fee_clp: fee }],
   };
   const client = {
@@ -134,4 +134,35 @@ test('una compra de mascota exige fotos privadas válidas y distintas', async ()
   assert.equal(fixture.rows.orders.length, 0);
   assert.equal((await fixture.pay('draft', undefined, item(photos))).status, 201);
   assert.equal(fixture.rows.orders[0].request_references.length, 3);
+});
+
+
+test('un diseño con fotos de personas cobra la variante, la revisión y los estampados adicionales', async () => {
+  const fixture = checkoutFixture({ subject: 'people', designFee: 3990 });
+  const design = fixture.rows.catalog_designs[0];
+  Object.assign(design, { name: 'Duro de Matar', polera_prints: { additional: { back: 'espalda.webp' } }, back_large_clp: 2500 });
+  const item = { ...petItem, petPersonalization: { ...petItem.petPersonalization, name: 'Ana' } };
+  const response = await fixture.pay('draft', undefined, item);
+  assert.equal(response.status, 201);
+  const { orderId } = await response.json();
+  const payment = await fixture.pay('mercado_pago', orderId, item);
+  assert.equal(payment.status, 201);
+  assert.equal((await payment.json()).totalClp, 22480);
+  assert.equal(fixture.providerRequests[0].items[0].unit_price, 22480);
+  assert.equal(fixture.rows.order_items[0].quality_review, true);
+  assert.equal(fixture.rows.order_items[0].front_design_path, null);
+  assert.equal(fixture.rows.orders[0].request_references[0].path, photo.path);
+  assert.match(fixture.rows.orders[0].request_details, /Persona: Ana/);
+  assert.equal(fixture.rows.orders[0].price_snapshot.flow_type, 'people_personalization');
+});
+
+test('para personas la foto se exige solo al personalizar el diseño', async () => {
+  const fixture = checkoutFixture({ subject: 'people', designFee: 3990 });
+  const { petPersonalization, ...item } = petItem;
+  assert.equal((await fixture.pay('draft', undefined, item)).status, 400);
+  const base = await fixture.pay('draft', undefined, { ...item, catalogDesignCustomerImage: false, qualityReview: true });
+  assert.equal(base.status, 201);
+  assert.equal((await base.json()).totalClp, 15990);
+  assert.equal(fixture.rows.order_items[0].quality_review, false);
+  assert.equal(fixture.rows.orders[0].price_snapshot.flow_type, 'people_base');
 });

@@ -37,7 +37,7 @@ import { DETAIL_BLOCK_ORDER, preserveStudioView, replaceStudioControl, studioDet
 import { createDisclosureState, reconcileDisclosure, confirmDisclosure, mountDisclosure, focusDisclosure } from './progressive-disclosure.js';
 import {mountIdeaFlow,mountPetFlow,mountWhatsAppFlow,mountCheckoutFlow} from './public-form-flows.js';
 import { previewKey, needsGeneratedPreview } from './catalog-preview-cache.js';
-import {catalogPrintRates,catalogReviewFee,catalogDesignAllowsBasePurchase,catalogDesignForVariantSelection,isCatalogPrintIncluded,isPetPhotoDesign,normalizeCatalogDesignPurchaseMode} from '../supabase/functions/_shared/catalog-personalization.js';
+import {catalogPrintRates,catalogReviewFee,catalogDesignAllowsBasePurchase,catalogDesignForVariantSelection,isCatalogPrintIncluded,isCatalogPhotoPurchase,normalizeCatalogDesignPurchaseMode} from '../supabase/functions/_shared/catalog-personalization.js';
 import {stableRequestId} from './request-attempt.js';
 import {accountOrderFollowUp,hasPendingMercadoPagoCharge,mercadoPagoFeedback,paymentConfirmationFollowUp,quoteEmailFollowUp,receiptEmailFeedback,unconfirmedRequestFeedback,whatsappFeedback} from './commerce-feedback.js';
 import {effectiveQualityReview} from './quality-review.js';
@@ -56,7 +56,7 @@ import { communes, provinces } from '@clregions/data/array';
 import { uploadPrivateDesign, sharePrivateDesign } from './design-storage.js';
 import {buildWhatsAppPurchaseMessage,effectivePurchaseMethod,hasCartPurchase,purchaseMethodLabel,purchaseTypeFor,whatsappPurchaseUrl} from './purchase-methods.js';
 import { BANK_TRANSFER_POLICY, bankTransferWindowNotice, isBankTransferExpired } from '../supabase/functions/_shared/bank-transfer.js';
-import { petFiles, petPhotoError, petRequestIdentity, petStepHtml, petSubmitLabel, bindPetStep, sendPetRequest } from './pet-personalization.js';
+import { petFiles, petPhotoError, petStepHtml, bindPetStep } from './pet-personalization.js';
 import { CUSTOMER_IMAGE_POLICY, imageFileError, optimizeImage } from './image-optimization.js';
 import { productFamilyIcon } from './product-family-icons.js';
 const icons={arrow:'↗',spark:'✳',close:'×'};
@@ -150,7 +150,7 @@ const designSupportsProduct=(design,kind)=>!design||Boolean(designForProduct(des
 const familyPrice=(family,personalized=false)=>{
  const eligible=productsForFamily(family).flatMap(([kind])=>eligibleVariants(kind,null,selectedCatalogDesign()));
  const prices=eligible.map(variant=>variantPriceForPurchase(variant,personalized)).filter(Number.isInteger);
- return prices.length?catalogPriceWithPrints(Math.min(...prices),selectedCatalogDesign(),productsForFamily(family)[0]?.[0])+(isPayingForPet()?qualityReviewFee():0):null;
+ return prices.length?catalogPriceWithPrints(Math.min(...prices),selectedCatalogDesign(),productsForFamily(family)[0]?.[0])+(isCatalogPhotoCheckout()?qualityReviewFee():0):null;
 };
 let variantRows=[];
 let variantLoadStatus='loading';
@@ -201,7 +201,7 @@ function communesForRegion(regionName){const matchedRegion=chileRegions.find(reg
 const money=n=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(n);
 const priceLabel=value=>value==null?'Precio por confirmar':`Desde ${money(value)}`;
 function studioOptionPrice(price,design,kind){
- return isPayingForPet()&&Number.isInteger(price)?catalogPriceWithPrints(price,design,kind)+qualityReviewFee():price;
+ return isCatalogPhotoCheckout()&&Number.isInteger(price)?catalogPriceWithPrints(price,design,kind)+qualityReviewFee():price;
 }
 function sizePriceLabel(kind,size,design,personalized=false){
  const prices=[...new Set(eligibleVariants(kind,size,design).map(row=>studioOptionPrice(variantPriceForPurchase(row,personalized),design,kind)).filter(Number.isInteger))];
@@ -408,8 +408,8 @@ function clearExpiredConfirmationLink(){
 }
 const currentProductConfig=()=>catalogProducts.find(product=>product.slug===modelProductSlug(state.kind))||{slug:modelProductSlug(state.kind),purchase_method:'inherit',active:true};
 const currentPurchaseType=()=>purchaseTypeFor(state);
-const isPayingForPet=()=>state.catalogDesignCustomerImage&&isPetPhotoDesign(selectedCatalogDesign());
-const currentPurchaseMethod=()=>isPayingForPet()?'cart':effectivePurchaseMethod({product:currentProductConfig(),settings:storefrontSettings,purchaseType:currentPurchaseType()});
+const isCatalogPhotoCheckout=()=>isCatalogPhotoPurchase(selectedCatalogDesign(),state.catalogDesignCustomerImage);
+const currentPurchaseMethod=()=>isCatalogPhotoCheckout()?'cart':effectivePurchaseMethod({product:currentProductConfig(),settings:storefrontSettings,purchaseType:currentPurchaseType()});
 const ideaRequestMethod=()=>state.customChannel||currentPurchaseMethod();
 async function createWhatsAppOrder({requestType='purchase',customer,idea='',product=null,details=''}){
  let {data:{session}}=await supabase.auth.getSession();
@@ -640,7 +640,7 @@ async function addCurrentToCart(petDraft=null){
   const product=products[state.kind],personalized=currentPurchaseType()==='personalized',basePrice=productPrice(state.kind,state.size,state.color,selectedCatalogDesign(),personalized),qualityReview=effectiveQualityReview({catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:state.catalogDesignCustomerImage,qualityReview:Boolean(petDraft)||state.qualityReview}),pricing=currentPrintPricing(basePrice,qualityReview?qualityReviewFee():0),id=state.cartItemId||`${state.kind==='tote'?'tote':'shirt'}-${Date.now()}`,catalogPreview=state.catalogDesignCustomerImage?'':catalogPreviewForCart(state.catalogDesignSlug,state.kind),fallback=state.images.front||state.images[state.printSide]||'',designPreview=catalogPreview||await cartPreviewPng(state.uploadFiles.front||state.uploadFiles[state.printSide],fallback),item={id,kind:product.name,modelCode:state.kind,size:state.size,sides:printSidesLabel(),printSides:printChoice(),printConfiguration:currentPrintConfiguration(),color:state.color,variantId:state.variantId,catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:Boolean(state.catalogDesignCustomerImage),purchaseType:currentPurchaseType(),qualityReview,designPreview,initial:state.files[state.printSide]?.slice(0,1).toUpperCase()||'*',basePrice,price:pricing.total,quantity:1},existing=cart.findIndex(entry=>entry.id===id);
   let storageWarning=false;
   if(petDraft){
-   const references=petFiles(petDraft),error=petPhotoError(references);
+   const references=petFiles(petDraft),error=petPhotoError(references,selectedCatalogDesign()?.customerPhotoSubject);
    if(error)throw new Error(error);
    const petPersonalization={references,name:petDraft.petName||'',notes:petDraft.notes||''};
    item.petPhotoReview=true;
@@ -2260,9 +2260,9 @@ function mountStudioDetails(container){
  }
  const price=container.querySelector('.studio-price-summary');group.after(price);
  if(!['product','model','size','color'].every(id=>Object.hasOwn(detailsDisclosure.confirmed,id))){
-  const design=selectedCatalogDesign(),paidPet=isPayingForPet(),base=productPrice(state.kind,null,null,design,paidPet);
-  price.querySelector('strong').textContent=!Object.hasOwn(detailsDisclosure.confirmed,'product')?'Elige un producto':priceLabel(paidPet?studioOptionPrice(base,design,state.kind):catalogPriceWithPrints(base,design,state.kind));
-  price.querySelector('small').textContent=paidPet?'Incluye la revisión de la foto. Confirma la talla y el color para ver tu total.':'Confirma producto, modelo, talla y color para ver el precio de tu selección.';
+  const design=selectedCatalogDesign(),photoCheckout=isCatalogPhotoCheckout(),base=productPrice(state.kind,null,null,design,photoCheckout);
+  price.querySelector('strong').textContent=!Object.hasOwn(detailsDisclosure.confirmed,'product')?'Elige un producto':priceLabel(photoCheckout?studioOptionPrice(base,design,state.kind):catalogPriceWithPrints(base,design,state.kind));
+  price.querySelector('small').textContent=photoCheckout?'Incluye la revisión de la foto. Confirma la talla y el color para ver tu total.':'Confirma producto, modelo, talla y color para ver el precio de tu selección.';
  }else if(studioDetailIncludesPrintPlacement(state.catalogDesignSlug)&&!Object.hasOwn(detailsDisclosure.confirmed,'side')){
   const variant=resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign()).variant;
   const personalized=currentPurchaseType()==='personalized',reviewRequired=Boolean(state.qualityReview||failingSides().length),current=variant?currentPrintPricing(variantPriceForPurchase(variant,personalized),reviewRequired?qualityReviewFee():0):null;
@@ -2376,31 +2376,31 @@ function renderStep(){
   restorePublicFocus();return;
  }
  if(state.step===2&&!resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign()).variant){state.step=1;toast('La talla o el color cambió. Revisa una opción disponible.','error')}
- if(state.catalogDesignCustomerImage&&state.step>1){
+ if(isCatalogPhotoCheckout()&&state.step===2){
   const draft=state.petRequest||(state.petRequest=newPetRequest(state.catalogDesignSlug));
   const variant=resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign()).variant;
-  const paidPet=isPayingForPet();
+  const subject=selectedCatalogDesign()?.customerPhotoSubject;
   const selection={variantId:variant?.id,model:products[state.kind].name,size:sizeLabel(state.kind,state.size),color:variant?.colorName||state.color,side:state.printSide,preliminaryPrice:preliminarySelectionPrice(variant,{personalized:true})};
-  if(paidPet&&variant){
+  if(variant){
    const base=variantPriceForPurchase(variant,true)??variant.priceClp,review=qualityReviewFee(),pricing=currentPrintPricing(base,review);
    selection.purchasePrice={base:money(base),print:pricing.print?money(pricing.print):'',review:money(review),subtotal:money(pricing.total)};
   }
-  document.querySelector('.steps').innerHTML='<div class="steps-rail" style="--step-count:3;--rail-progress:'+((state.step-1)/3*100)+'%;--rail-edge:16.67%"><i aria-hidden="true"></i>'+['Detalles',selectedCatalogDesign()?.customerPhotoSubject==='people'?'Tu foto':'Tu mascota',paidPet?'Datos y pago':'Enviar solicitud'].map((label,index)=>`<span class="${state.step===index+1?'active':''}" ${state.step===index+1?'aria-current="step"':''}><b>${index+1}</b><small>${label}</small></span>`).join('')+'</div>';
-  stepContent.innerHTML=petStepHtml({step:state.step,draft,selection,designName:state.catalogDesignName,subject:selectedCatalogDesign()?.customerPhotoSubject,purchaseMethod:currentPurchaseMethod(),escapeText});
-  bindPetStep(stepContent,draft,()=>activePublicFlow?.refresh(),selectedCatalogDesign()?.customerPhotoSubject);
+  document.querySelector('.steps').innerHTML='<div class="steps-rail" style="--step-count:3;--rail-progress:'+((state.step-1)/3*100)+'%;--rail-edge:16.67%"><i aria-hidden="true"></i>'+['Detalles',subject==='people'?'Tus fotos':'Tu mascota','Datos y pago'].map((label,index)=>`<span class="${state.step===index+1?'active':''}" ${state.step===index+1?'aria-current="step"':''}><b>${index+1}</b><small>${label}</small></span>`).join('')+'</div>';
+  stepContent.innerHTML=petStepHtml({step:state.step,draft,selection,designName:state.catalogDesignName,subject,purchaseMethod:'cart',escapeText});
+  bindPetStep(stepContent,draft,()=>activePublicFlow?.refresh(),subject);
   applyDesignSystemClasses(stepContent);
   next.hidden=Boolean(draft.orderId);back.hidden=Boolean(draft.orderId);next.disabled=false;
-  next.textContent=paidPet?'Continuar a la compra':petSubmitLabel(state.step,currentPurchaseMethod());
+  next.textContent='Continuar a la compra';
   stepContent.querySelector('[data-pet-done]')?.addEventListener('click',()=>studio.close());
-  if(!draft.orderId)activePublicFlow=mountPetFlow({container:stepContent,button:next,draft,step:state.step,disclosure:publicFlowState(`pet:${draft.designId}:${state.step}:${currentPurchaseMethod()}`),purchaseMethod:currentPurchaseMethod()});
+  if(!draft.orderId)activePublicFlow=mountPetFlow({container:stepContent,button:next,draft,step:state.step,disclosure:publicFlowState(`pet:${draft.designId}:${state.step}:cart`),purchaseMethod:'cart'});
   restorePublicFocus();syncPreview();return;
  }
- const labels=state.catalogDesignCustomerImage?['Detalles',selectedCatalogDesign()?.customerPhotoSubject==='people'?'Tu foto':'Tu mascota',isPayingForPet()?'Datos y pago':'Enviar solicitud']:['Detalles','Resumen','Datos y pago'];
+ const labels=['Detalles','Resumen','Datos y pago'];
  const railProgress=((state.step-1)/labels.length)*100,railEdge=50/labels.length;
  document.querySelector('.steps').innerHTML=`<div class="steps-rail" style="--step-count:${labels.length};--rail-progress:${railProgress.toFixed(2)}%;--rail-edge:${railEdge.toFixed(2)}%"><i aria-hidden="true"></i>${labels.map((label,index)=>`<span class="${index+1===state.step?'active':''} ${index+1<state.step?'done':''}" aria-label="Paso ${index+1} de ${labels.length}: ${label}" ${index+1===state.step?'aria-current="step"':''}><b aria-hidden="true">${index+1<state.step?'✓':String(index+1).padStart(2,'0')}</b><small>${label}</small></span>`).join('')}</div>`;
-  const p=products[state.kind],personalizedSelection=currentPurchaseType()==='personalized',choice=printChoice(),selectedVariant=resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign()).variant,selectedPrice=variantPriceForPurchase(selectedVariant,personalizedSelection),qualityReview=effectiveQualityReview({catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:state.catalogDesignCustomerImage,qualityReview:isPayingForPet()||state.qualityReview}),pricing=currentPrintPricing(selectedPrice??0,qualityReview?qualityReviewFee():0),whatsappPurchase=currentPurchaseMethod()==='whatsapp';
+  const p=products[state.kind],personalizedSelection=currentPurchaseType()==='personalized',choice=printChoice(),selectedVariant=resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign()).variant,selectedPrice=variantPriceForPurchase(selectedVariant,personalizedSelection),qualityReview=effectiveQualityReview({catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:state.catalogDesignCustomerImage,qualityReview:isCatalogPhotoCheckout()||state.qualityReview}),pricing=currentPrintPricing(selectedPrice??0,qualityReview?qualityReviewFee():0),whatsappPurchase=currentPurchaseMethod()==='whatsapp';
  next.hidden=false;next.disabled=state.checking||state.step===1&&!resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign()).variant;back.hidden=state.step===1;
- const ctas=['Ver resumen',whatsappPurchase?purchaseMethodLabel('whatsapp',{purchaseType:currentPurchaseType()}):'Añadir al carro','Confirmar pedido'];next.textContent=state.catalogDesignCustomerImage?(selectedCatalogDesign()?.customerPhotoSubject==='people'?'Continuar · Tu foto':'Continuar · Foto de tu mascota'):ctas[state.step-1];
+ const ctas=['Ver resumen',whatsappPurchase?purchaseMethodLabel('whatsapp',{purchaseType:currentPurchaseType()}):'Añadir al carro','Confirmar pedido'];next.textContent=state.catalogDesignCustomerImage?(selectedCatalogDesign()?.customerPhotoSubject==='people'?'Continuar · Tus fotos':'Continuar · Foto de tu mascota'):ctas[state.step-1];
  let html='';
  if(state.step===1){
   ensureDetailsDisclosure();
@@ -2669,39 +2669,7 @@ document.querySelector('#design-form').onsubmit=e=>{
  e.preventDefault();if(state.checking||checkoutOpening||state.petRequest?.busy||publicRequestBusy)return;
  if(activePublicFlow&&!activePublicFlow.guardFinal(e))return;
  if(state.mode==='custom'){document.querySelector('#custom-submit')?.click();return;}
- if(state.catalogDesignCustomerImage&&state.step>1){
-  const draft=state.petRequest;
-  if(isPayingForPet())return addCurrentToCart(draft||newPetRequest(state.catalogDesignSlug));
-  if(state.step===2){if(currentPurchaseMethod()!=='whatsapp'){const error=petPhotoError(draft?.files?.length?draft.files:draft?.file,selectedCatalogDesign()?.customerPhotoSubject);if(error)return toast(error,'error')}state.step=3;return renderStep()}
-  if(draft.orderId)return;
-  const variant=resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign()).variant;
-  if(!variant){state.step=1;renderStep();return toast('Revisa una talla y color disponibles.','error')}
-  const fields=[...document.querySelectorAll('[data-pet-contact]')];
-  for(const field of fields)if(!field.value.trim()||!field.reportValidity())return field.focus();
-  const preliminaryPrice=preliminarySelectionPrice(variant,{personalized:true});
-  if(currentPurchaseMethod()==='whatsapp'){
-   draft.busy=true;const popup=window.open('about:blank','droska-whatsapp'),release=lockStudioRequest();
-   const status=document.querySelector('[data-pet-status]');if(status)status.textContent='Preparando tu solicitud para WhatsApp…';
-   (async()=>{
-    try{
-     const people=selectedCatalogDesign()?.customerPhotoSubject==='people';const personalization=[draft.petName&&`${people?'Persona':'Mascota'}: ${draft.petName}`,draft.notes,people?'Adjuntaré la foto de la persona en este chat.':'Adjuntaré la foto de mi mascota en este chat.'].filter(Boolean).join(' · ');
-     const printSides=printChoice(),printConfiguration=currentPrintConfiguration();
-     const order=await createWhatsAppOrder({requestType:'purchase',customer:{name:draft.firstName,email:draft.email,phone:draft.phone},details:personalization,product:{variantId:variant.id,modelCode:state.kind,size:state.size,color:state.color,printSides,printConfiguration,catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:true,purchaseType:'personalized'}});
-     const message=buildWhatsAppPurchaseMessage({purchaseType:'personalized',productName:state.kind==='tote'?'Tote bag':state.kind==='body'?'Body bebé':'Polera',designName:state.catalogDesignName,model:products[state.kind].name,size:state.size,color:variant.colorName||state.color,sides:printConfigurationLabel(printConfiguration,printSides),personalization:[personalization,`Solicitud #${order.orderId}`].filter(Boolean).join(' · '),customer:{name:draft.firstName,email:draft.email,phone:draft.phone}});
-     const url=whatsappPurchaseUrl(storefrontSettings.whatsapp_number,message);
-     showWhatsAppReceipt({url,popup,orderId:order.orderId,contents:[...whatsappSelectionContents(variant,{email:draft.email,phone:draft.phone}),...petRequestIdentity(draft,people?'people':'pets'),draft.notes&&'Tus indicaciones para el diseño'].filter(Boolean),preliminaryPrice,pendingAttachments:people?'las fotos de las personas':'las fotos de tu mascota'});
-    }catch(error){popup?.close();showCommerceReceipt(unconfirmedRequestFeedback(error.message))}finally{draft.busy=false;if(status)status.textContent='';release()}
-   })()
-   return;
-  }
-  const controls=[...studio.querySelectorAll('button,input,textarea')],disabled=controls.map(control=>control.disabled);
-  draft.busy=true;controls.forEach(control=>control.disabled=true);studio.setAttribute('aria-busy','true');
-  const status=document.querySelector('[data-pet-status]');
-  sendPetRequest({draft,design:selectedCatalogDesign(),selection:{variantId:variant.id,modelCode:state.kind,model:products[state.kind].name,size:state.size,sizeLabel:sizeLabel(state.kind,state.size),color:variant.colorName,colorHex:state.color,side:state.printSide,preliminaryPrice},supabase,
-    uploadPhoto:(userId,file)=>uploadPrivateDesign(supabase,userId,'reference',file),onStatus:message=>{status.textContent=message}
-  }).then(()=>{renderStep();studio.querySelector('[data-request-receipt]')?.focus()}).catch(error=>{status.textContent='';showCommerceReceipt({...unconfirmedRequestFeedback(error.message),link:storefrontSettings.whatsapp_number?{url:whatsappPurchaseUrl(storefrontSettings.whatsapp_number,'Hola, ¿me ayudan con una solicitud de personalización que quedó sin confirmar?'),label:'Pedir ayuda por WhatsApp'}:undefined})}).finally(()=>{draft.busy=false;studio.removeAttribute('aria-busy');controls.forEach((control,index)=>control.disabled=disabled[index])});
-  return;
- }
+ if(isCatalogPhotoCheckout()&&state.step===2)return addCurrentToCart(state.petRequest||newPetRequest(state.catalogDesignSlug));
  if(state.step===1){const customPlacement=studioDetailIncludesPrintPlacement(state.catalogDesignSlug);if(!detailsCanContinue()){detailsDisclosure.focus=ensureDetailsDisclosure().pending;renderStep();return toast(customPlacement?'Completa la ubicación y los archivos pendientes para continuar.':'Completa las opciones pendientes para continuar.','error')}if(customPlacement&&!confirmDetail('side')){detailsDisclosure.focus='side';renderStep();return toast('Completa la ubicación y los archivos pendientes para continuar.','error')}persistDraft();const whatsappPurchase=currentPurchaseMethod()==='whatsapp';if(!resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign()).variant)return toast('Elige una talla y color disponibles para este diseño.','error');if(customPlacement&&!whatsappPurchase&&!hasRequiredFiles())return toast('Carga el archivo pendiente de cada estampado para continuar.');state.qualityAccepted=true;state.qualityReview=effectiveQualityReview({catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:state.catalogDesignCustomerImage,qualityReview:Boolean(failingSides().length)});state.step=2;activateSide(includedSides()[0]);return renderStep()}
  if(state.step===2){if(currentPurchaseMethod()==='whatsapp'){void openWhatsAppForCurrentSelection();return}addCurrentToCart();return}
  const summaryFirstName=document.querySelector('#summary-first-name'),summaryLastName=document.querySelector('#summary-last-name'),summaryEmail=document.querySelector('#summary-email'),summaryPhone=document.querySelector('#summary-phone');
@@ -2714,8 +2682,9 @@ async function paymentArtworkFor(item,userId){
  if(item.petPhotoReview){
   const originals=await cartDesignFiles(item.id);
   const pet=originals?.petPersonalization;
-  const error=petPhotoError(pet?.references);
-  if(error)throw new Error('Faltan las fotos de una personalización de mascota. Vuelve al estudio a adjuntarlas antes de pagar.');
+  const design=catalogDesigns.find(design=>design.id===item.catalogDesignSlug);
+  const error=petPhotoError(pet?.references,design?.customerPhotoSubject);
+  if(error)throw new Error('Faltan las fotos de una personalización. Vuelve al estudio a adjuntarlas antes de pagar.');
   const uploads=originals.referenceUploads?.userId===userId?originals.referenceUploads:{userId,references:[]};
   originals.referenceUploads=uploads;
   cartDesignMemory.set(item.id,originals);

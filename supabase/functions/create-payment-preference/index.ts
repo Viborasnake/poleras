@@ -2,7 +2,7 @@ import { catalogPoleraComposition, catalogChargeablePrints, catalogOrderConfigur
 import { printPrice } from '../_shared/print-pricing.js'
 import {designProductArtworks,modelProductSlug} from '../_shared/catalog-product-artworks.js'
 import {bodyCommerceReady,normalizeVariantRows,resolveExactVariant,variantPriceForPurchase} from '../_shared/variant-selection.js'
-import {catalogPrintRates,catalogSurchargeOverrides,catalogReviewFee,catalogDesignForVariantSelection,catalogDesignRequiresCustomerImage,isCatalogPrintIncluded,isPetPhotoDesign,isUnmodifiedCatalogItem} from '../_shared/catalog-personalization.js'
+import {catalogPrintRates,catalogSurchargeOverrides,catalogReviewFee,catalogDesignForVariantSelection,catalogDesignRequiresCustomerImage,isCatalogPrintIncluded,isCatalogPhotoPurchase,isUnmodifiedCatalogItem} from '../_shared/catalog-personalization.js'
 import { bankTransferDeadline } from '../_shared/bank-transfer.js'
 import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
 import { sendAdminOrderNotice, sendOrderEmail } from '../_shared/order-email.ts'
@@ -63,29 +63,29 @@ Deno.serve(async request => {
   if (slugs.length) { const { data, error } = await admin.from('catalog_designs').select('id,slug,name,active,accepts_customer_image,customer_photo_subject,quality_review_fee_clp,front_large_clp,front_pocket_clp,back_large_clp,arm_clp,allowed_colors,allowed_product_colors,sample_color,product_artworks,polera_prints').in('slug', slugs); if (error) return json({ error: 'No pudimos validar los diseños.' }, 503); for (const design of data || []) if (design.active) designs.set(design.slug, design); if (slugs.some(slug => !designs.has(slug))) return json({ error: 'Uno de los diseños ya no está disponible.' }, 409) }
   if (items.some((item: any) => item.catalogDesignCustomerImage && !designs.get(item.catalogDesignSlug)?.accepts_customer_image)) return json({ error: 'Este diseño no admite una imagen del cliente.' }, 409)
   if (items.some((item: any) => item.catalogDesignSlug && catalogDesignRequiresCustomerImage(designs.get(item.catalogDesignSlug), item.catalogDesignCustomerImage))) return json({ error: 'Este diseño requiere una foto del cliente.' }, 409)
-  const petPhotoItems = items.map((item: any) => isPetPhotoDesign(designs.get(item.catalogDesignSlug)))
-  if (items.some((item: any, index: number) => item.catalogDesignSlug && (!item.catalogDesignCustomerImage || petPhotoItems[index]) && !designProductArtworks(designs.get(item.catalogDesignSlug))[modelProductSlug(item.modelCode)])) return json({ error: 'El diseño no tiene un archivo para el producto elegido. Vuelve a elegir el producto.' }, 409)
+  const photoPurchaseItems = items.map((item: any) => isCatalogPhotoPurchase(designs.get(item.catalogDesignSlug), item.catalogDesignCustomerImage))
+  if (items.some((item: any) => item.catalogDesignSlug && !designProductArtworks(designs.get(item.catalogDesignSlug))[modelProductSlug(item.modelCode)])) return json({ error: 'El diseño no tiene un archivo para el producto elegido. Vuelve a elegir el producto.' }, 409)
   const requestReferences = []
   const requestDetails = []
   const referencePath = new RegExp(`^${userData.user.id}/reference/[0-9a-f-]{36}\\.(png|jpg|webp)$`, 'i')
   for (const [index, item] of items.entries()) {
-    if (!petPhotoItems[index]) continue
+    if (!photoPurchaseItems[index]) continue
     const photos = item.petPersonalization?.references
-    if (!Array.isArray(photos) || photos.length < 1 || photos.length > 3) return json({ error: 'Adjunta entre una y tres fotos para cada diseño de mascota.' }, 400)
-    const designName = designs.get(item.catalogDesignSlug).name
-    const itemLabel = `Producto ${index + 1} · ${designName}`
+    if (!Array.isArray(photos) || photos.length < 1 || photos.length > 3) return json({ error: 'Adjunta entre una y tres fotos para cada diseño personalizado.' }, 400)
+    const design = designs.get(item.catalogDesignSlug)
+    const itemLabel = `Producto ${index + 1} · ${design.name}`
     const name = String(item.petPersonalization.name || '').trim().slice(0, 100)
     const notes = String(item.petPersonalization.notes || '').trim().slice(0, 2000)
     const paths = new Set<string>()
     for (const photo of photos) {
       const path = typeof photo?.path === 'string' ? photo.path : ''
-      if (!referencePath.test(path) || paths.has(path)) return json({ error: 'Una foto de mascota no pertenece a este pedido o está repetida.' }, 400)
+      if (!referencePath.test(path) || paths.has(path)) return json({ error: 'Una foto de referencia no pertenece a este pedido o está repetida.' }, 400)
       paths.add(path)
       const file = await headPrivateDesign(path).catch(() => null)
-      if (!file?.size || file.size > 3 * 1024 * 1024) return json({ error: 'No pudimos encontrar una foto optimizada de tu mascota.' }, 409)
+      if (!file?.size || file.size > 3 * 1024 * 1024) return json({ error: 'No pudimos encontrar una foto de referencia optimizada.' }, 409)
       requestReferences.push({ path, name: `${itemLabel} · ${String(photo.name || 'Foto').trim().slice(0, 120)}`, item_index: index })
     }
-    requestDetails.push([itemLabel, name && `Mascota: ${name}`, notes && `Indicaciones: ${notes}`].filter(Boolean).join('\n'))
+    requestDetails.push([itemLabel, name && `${design.customer_photo_subject === 'people' ? 'Persona' : 'Mascota'}: ${name}`, notes && `Indicaciones: ${notes}`].filter(Boolean).join('\n'))
   }
   const catalogCompositions = items.map((item: any) => catalogPoleraComposition(designs.get(item.catalogDesignSlug), item.modelCode))
   if (printConfigurations.some((configuration: any, index: number) => {
@@ -110,7 +110,7 @@ Deno.serve(async request => {
   const personalizedFlows = ['own_artwork', 'people_personalization', 'pet_personalization']
   const purchaseType = flowTypes.some(type => personalizedFlows.includes(type)) ? (flowTypes.every(type => personalizedFlows.includes(type)) ? 'personalized' : 'mixed') : 'catalog'
   if (paymentMethod !== 'draft') for (const [itemIndex, item] of items.entries()) {
-    if (petPhotoItems[itemIndex] || (item.catalogDesignSlug && !item.catalogDesignCustomerImage)) continue
+    if (photoPurchaseItems[itemIndex] || (item.catalogDesignSlug && !item.catalogDesignCustomerImage)) continue
     const composition = catalogCompositions[itemIndex]
     const configuredPrints = composition ? composition.configuration.prints.slice(0, 1).map(print => ({ ...print, designPath: print.side === 'front' ? item.frontDesignPath : item.backDesignPath })) : printConfigurations[itemIndex].prints
     const files = configuredPrints?.length ? configuredPrints.map((print: any) => ({ side: print.side, path: print.designPath })) : (item.printSides === 'both' ? ['front', 'back'] : [item.printSides]).map(side => ({ side, path: side === 'front' ? item.frontDesignPath : item.backDesignPath }))
@@ -133,10 +133,10 @@ Deno.serve(async request => {
     const composition = catalogCompositions[index]
     const printSides = composition?.printSides ?? item.printSides
     const configuration = composition ? catalogOrderConfiguration(composition, item.catalogDesignCustomerImage) : printConfigurations[index]
-    const qualityReview = petPhotoItems[index] || (Boolean(item.qualityReview) && !isUnmodifiedCatalogItem(item))
+    const qualityReview = photoPurchaseItems[index] || (Boolean(item.qualityReview) && !isUnmodifiedCatalogItem(item))
     const personalized = !design || Boolean(item.catalogDesignCustomerImage)
     const catalogPrimarySide = composition?.configuration.prints[0].side
-    const saveCustomerArtwork = !petPhotoItems[index] && (!design || item.catalogDesignCustomerImage)
+    const saveCustomerArtwork = !photoPurchaseItems[index] && (!design || item.catalogDesignCustomerImage)
     const basePrice = variantPriceForPurchase(variant, personalized) ?? variant.priceClp
     const printRates = catalogPrintRates(design, storeSettings, item.modelCode)
     const printExtra = composition

@@ -40,8 +40,8 @@ export function catalogSurchargeOverrides(designs){
   }));
 }
 
-export function isPetPhotoDesign(design){
-  return acceptsCustomerImage(design)&&customerPhotoSubject(design)==='pets';
+export function isCatalogPhotoPurchase(design,customerImage){
+  return Boolean(customerImage)&&acceptsCustomerImage(design);
 }
 
 export function normalizeCatalogDesignPurchaseMode(design,mode){
