@@ -1,6 +1,6 @@
 import { printConfigurationLabel } from './print-configuration.js'
 import { surveyTokenPattern } from './service-survey.js'
-import { bankTransferWindowNotice, isBankTransferExpired } from './bank-transfer.js'
+import { BANK_TRANSFER_WINDOW_MINUTES, bankTransferDeadlineLabel, isBankTransferExpired } from './bank-transfer.js'
 
 export const orderEmailLabels: Record<string, string> = {
   submitted: 'Pedido ingresado',
@@ -61,6 +61,13 @@ type OrderEmailItem = { name_snapshot?: string; quantity?: number; unit_price_cl
 type PaymentInstructions = { transfer?: { holder?: string; bank?: string; account_type?: string; account_number?: string; rut?: string; email?: string }; transfer_due_at?: string; mercado_pago_url?: string }
 type OrderDelivery = { fulfillment?: string; region?: string; commune?: string; address?: string; address_extra?: string; delivery_notes?: string }
 type OrderEmailDetails = { items?: OrderEmailItem[]; subtotal_clp?: number; shipping_clp?: number; discount_clp?: number; total_clp?: number; coupon_code?: string; shipping_address?: OrderDelivery; price_snapshot?: Record<string, unknown>; payment_instructions?: PaymentInstructions; orderEdited?: boolean; creative?: boolean; request_details?: string; quote_message?: string; adminNotice?: boolean; referenceCount?: number; surveyToken?: string; surveyIdempotency?: boolean }
+function paymentLink(value?: string) {
+  if (!value) return ''
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : ''
+  } catch { return '' }
+}
 const formatClp = (value: unknown) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(Number(value || 0))
 const lineLabel = (item: OrderEmailItem) => {
   const placement = printConfigurationLabel(item.print_configuration, item.print_sides)
@@ -99,9 +106,12 @@ function orderDetails(details: OrderEmailDetails = {}) {
   const deliveryHtml = deliveryText.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;padding:12px 14px;background:#F5F2FF;border-radius:10px;color:#262920;font-size:12px;line-height:1.55"><tr><td><strong style="display:block;margin-bottom:5px;color:#6A529C;font-size:10px;letter-spacing:1.4px;text-transform:uppercase">Entrega</strong>${deliveryText.map((line,index)=>`${index ? '' : '<b>'}${escapeHtml(line.replace(/^Entrega:\s*/,''))}${index ? '' : '</b>'}<br>`).join('')}</td></tr></table>` : ''
   const payment = details.payment_instructions || {}
   const transfer = isBankTransferExpired(payment.transfer_due_at) ? {} : payment.transfer || {}
-  const paymentText = [transfer.holder && `Titular: ${transfer.holder}`, transfer.bank && `Banco: ${transfer.bank}`, transfer.account_type && `Tipo de cuenta: ${transfer.account_type}`, transfer.account_number && `Número de cuenta: ${transfer.account_number}`, transfer.rut && `RUT: ${transfer.rut}`, transfer.email && `Email: ${transfer.email}`, payment.mercado_pago_url && `Link de pago Mercado Pago: ${payment.mercado_pago_url}`].filter(Boolean).join('\n')
-  const paymentHtml = paymentText ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;padding:14px 16px;background:#F4F1EB;border-radius:12px;color:#262920;font-size:13px;line-height:1.55"><tr><td><strong style="display:block;margin-bottom:6px;color:#B52D6B;font-size:11px;letter-spacing:1.5px;text-transform:uppercase">Datos para pagar</strong>${paymentText.split('\n').map(line=>`${escapeHtml(line)}<br>`).join('')}</td></tr></table>` : ''
-  return { text: [...text, ...deliveryText, paymentText].filter(Boolean).join('\n'), html: `${htmlLines.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;color:#262920;font-size:13px;line-height:1.4"><tr><td colspan="2" style="padding-bottom:6px;color:#B52D6B;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase">Detalle del pedido</td></tr>${htmlLines.join('')}</table>` : ''}${deliveryHtml}${paymentHtml}` }
+  const transferLines = [transfer.holder && `Titular: ${transfer.holder}`, transfer.bank && `Banco: ${transfer.bank}`, transfer.account_type && `Tipo de cuenta: ${transfer.account_type}`, transfer.account_number && `Número de cuenta: ${transfer.account_number}`, transfer.rut && `RUT: ${transfer.rut}`, transfer.email && `Email: ${transfer.email}`].filter(Boolean) as string[]
+  const mercadoPagoUrl = paymentLink(payment.mercado_pago_url)
+  const paymentText = [...transferLines, mercadoPagoUrl && `Pagar con Mercado Pago: ${mercadoPagoUrl}`].filter(Boolean).join('\n')
+  const linkHtml = mercadoPagoUrl ? `<a href="${escapeHtml(mercadoPagoUrl)}" style="color:#262920;font-weight:700;text-decoration:underline">Pagar con Mercado Pago</a>` : ''
+  const paymentHtml = paymentText ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;padding:14px 16px;background:#F4F1EB;border-radius:12px;color:#262920;font-size:13px;line-height:1.55"><tr><td><strong style="display:block;margin-bottom:6px;color:#B52D6B;font-size:11px;letter-spacing:1.5px;text-transform:uppercase">Datos para pagar</strong>${transferLines.map(line=>`${escapeHtml(line)}<br>`).join('')}${linkHtml}</td></tr></table>` : ''
+  return { text: [...text, ...deliveryText, paymentText].filter(Boolean).join('\n'), html: `${htmlLines.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;color:#262920;font-size:13px;line-height:1.4"><tr><td colspan="2" style="padding-bottom:6px;color:#B52D6B;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase">Detalle del pedido</td></tr>${htmlLines.join('')}</table>` : ''}${deliveryHtml}${paymentHtml}`, mercadoPagoUrl }
 }
 
 function copyFor(status: string, pickup: boolean) {
@@ -152,6 +162,17 @@ function copyFor(status: string, pickup: boolean) {
   return copies[status] || copies.submitted
 }
 
+function bankTransferEmailMessage(deadline?: string) {
+  const deadlineLabel = bankTransferDeadlineLabel(deadline)
+  const paymentWindow = deadlineLabel
+    ? `Tienes ${BANK_TRANSFER_WINDOW_MINUTES} minutos para transferir, hasta el ${deadlineLabel} (hora de Chile continental).`
+    : `Tienes ${BANK_TRANSFER_WINDOW_MINUTES} minutos para transferir desde que recibes los datos.`
+  const paymentDetails = deadlineLabel && isBankTransferExpired(deadline)
+    ? `El plazo para transferir terminó el ${deadlineLabel} (hora de Chile continental). Si el pago sigue pendiente, escríbenos antes de transferir y te ayudamos a retomarlo.`
+    : `Abajo te dejamos los datos para hacer la transferencia. ${paymentWindow}`
+  return `${paymentDetails}\n\nSi ya transferiste, puedes enviarnos el comprobante por WhatsApp o responder a este correo. En cuanto confirmemos el pago, empezaremos a preparar tu pedido.`
+}
+
 export function buildOrderEmail(name: string, orderId: string, status: string, siteUrl: string, pickup = false, details: OrderEmailDetails = {}, whatsappNumber = fallbackWhatsAppNumber) {
   const label = orderEmailLabels[status] || 'Actualización de pedido'
   const copy = copyFor(status, pickup)
@@ -165,7 +186,6 @@ export function buildOrderEmail(name: string, orderId: string, status: string, s
     const color = active ? '#262920' : '#6B6A62'
     return `<td style="width:20%;padding:0 3px;text-align:center"><div style="height:8px;border-radius:99px;background:${background}"></div><p style="margin:7px 0 0;color:${color};font-size:11px;line-height:1.25;font-weight:${active ? 700 : 500}">${escapeHtml(stepLabel)}</p></td>`
   }).join('')
-  const safeName = escapeHtml(name || 'creativa/o')
   const safeOrderId = escapeHtml(orderId)
   const surveyToken = details.surveyToken || ''
   const hasSurvey = status === 'delivered' && (surveyTokenPattern.test(surveyToken) || surveyToken === 'vista-previa')
@@ -173,7 +193,7 @@ export function buildOrderEmail(name: string, orderId: string, status: string, s
   const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Hola Droska, necesito ayuda con mi pedido #${orderId}`)}`
   const summary = orderDetails(details)
   const transferNotice = details.payment_instructions?.transfer
-    ? `${bankTransferWindowNotice(details.payment_instructions.transfer_due_at)} Si ya transferiste, envíanos el comprobante por WhatsApp o responde a este correo.`
+    ? bankTransferEmailMessage(details.payment_instructions.transfer_due_at)
     : ''
   if (details.creative && status !== 'delivered') {
     const quote = status === 'quoted' || status === 'awaiting_deposit'
@@ -182,13 +202,18 @@ export function buildOrderEmail(name: string, orderId: string, status: string, s
     const action = details.adminNotice ? `${siteUrl}/admin#pedidos` : `${siteUrl}/?panel=account`
     return { subject, text: `${message}${summary.text ? `\n\n${summary.text}` : ''}\n\nSolicitud #${orderId}\n${action}`, html: `<!doctype html><html lang="es"><body style="font-family:Arial,sans-serif;background:#F9F7F2;color:#262920;padding:24px"><main style="max-width:600px;margin:auto;background:#FFFDFA;padding:30px;border-radius:18px"><h1 style="font-size:27px">${escapeHtml(subject)}</h1><p style="line-height:1.6;white-space:pre-wrap">${escapeHtml(message)}</p>${summary.html}<a href="${escapeHtml(action)}" style="display:inline-block;margin-top:20px;background:#262920;color:white;padding:14px 20px;border-radius:99px;text-decoration:none">${details.adminNotice ? 'Abrir pedidos' : 'Ver mi solicitud'}</a></main></body></html>` }
   }
-  const hasPaymentInstructions = Boolean(details.payment_instructions && (details.payment_instructions.transfer || details.payment_instructions.mercado_pago_url))
-  const emailBody = hasPaymentInstructions ? (transferNotice || 'Te dejamos el enlace para pagar tu pedido en Mercado Pago.') : details.orderEdited ? 'Actualizamos tu pedido con los cambios aprobados por nuestro equipo. Revisa el nuevo detalle y total a continuación.' : status === 'delivered' && !hasSurvey ? 'Gracias por confiar en Droska. Esperamos que disfrutes tu pedido.' : copy.body
+  const hasPaymentInstructions = Boolean(transferNotice || summary.mercadoPagoUrl)
+  const emailBody = hasPaymentInstructions ? (transferNotice ? `Gracias por tu pedido. ${transferNotice}` : 'Te dejamos el enlace para pagar tu pedido en Mercado Pago.') : details.orderEdited ? 'Actualizamos tu pedido con los cambios aprobados por nuestro equipo. Revisa el nuevo detalle y total a continuación.' : status === 'delivered' && !hasSurvey ? 'Gracias por confiar en Droska. Esperamos que disfrutes tu pedido.' : copy.body
   const actionLabel = hasSurvey ? 'Responder encuesta' : copy.action
+  const emailTitle = transferNotice ? 'Cómo pagar tu pedido' : hasPaymentInstructions ? 'Datos para pagar tu pedido.' : copy.title
+  const greeting = transferNotice ? (name ? `¡Hola, ${name}!` : '¡Hola!') : `Hola ${name || 'creativa/o'},`
+  const introduction = transferNotice
+    ? `${escapeHtml(greeting)}<br><br>${escapeHtml(emailBody).replaceAll('\n\n', '<br><br>')}`
+    : `${escapeHtml(greeting)} ${escapeHtml(emailBody)}`
   return {
     subject: `${hasPaymentInstructions ? 'Datos de pago' : details.orderEdited ? 'Tu pedido fue actualizado' : status === 'delivered' && !hasSurvey ? label : copy.subject} · Pedido #${orderId}`,
-    text: `Hola ${name || 'creativa/o'},\n\n${emailBody}\n\n${summary.text ? `${summary.text}\n\n` : ''}Estado actual: ${label}\nPedido #${orderId}\n\n${hasSurvey ? 'Responde la encuesta' : 'Revisa tu pedido'}: ${actionUrl}\n\n¿Necesitas ayuda? Escríbenos por WhatsApp: ${whatsappUrl}\n\nDroska · Hecho a tu pinta.`,
-    html: `<!doctype html><html lang="es"><body style="margin:0;background:#F7F4EF;color:#262920;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:28px 12px"><tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fffdfa;border:1px solid #DEDAD1;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 30px 20px;border-bottom:1px solid #E8E3DA"><div style="font-size:25px;font-weight:800;letter-spacing:-1px">droska <span style="color:#F957A4">SHIRT</span></div></td></tr><tr><td style="padding:32px 30px 20px"><p style="margin:0 0 10px;color:#B52D6B;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase">PEDIDO #${safeOrderId}</p><h1 style="margin:0 0 14px;font-size:30px;line-height:1.1;letter-spacing:-.6px">${escapeHtml(hasPaymentInstructions ? 'Datos para pagar tu pedido.' : copy.title)}</h1><p style="margin:0;color:#56564F;font-size:16px;line-height:1.6">Hola ${safeName}, ${escapeHtml(emailBody)}</p>${summary.html}</td></tr><tr><td style="padding:8px 30px 22px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${stepper}</tr></table></td></tr><tr><td style="padding:0 30px 30px"><a href="${escapeHtml(actionUrl)}" style="display:inline-block;margin:0 8px 8px 0;padding:13px 18px;border-radius:999px;background:#262920;color:#fff;text-decoration:none;font-size:14px;font-weight:700">${escapeHtml(actionLabel)} →</a><a href="${escapeHtml(whatsappUrl)}" style="display:inline-block;margin:0 0 8px;padding:13px 18px;border-radius:999px;background:#E4F6E8;color:#167B3C;border:1px solid #167B3C;text-decoration:none;font-size:14px;font-weight:700">💬 Hablar por WhatsApp</a></td></tr><tr><td style="padding:18px 30px;background:#F4F1EB;color:#6B6A62;font-size:12px;line-height:1.5">Estado actual: <strong style="color:#262920">${escapeHtml(label)}</strong><br>Droska · Hecho a tu pinta.</td></tr></table></td></tr></table></body></html>`,
+    text: `${greeting}\n\n${emailBody}\n\n${summary.text ? `${summary.text}\n\n` : ''}Estado actual: ${label}\nPedido #${orderId}\n\n${hasSurvey ? 'Responde la encuesta' : 'Revisa tu pedido'}: ${actionUrl}\n\n¿Necesitas ayuda? Escríbenos por WhatsApp: ${whatsappUrl}\n\nDroska · Hecho a tu pinta.`,
+    html: `<!doctype html><html lang="es"><body style="margin:0;background:#F7F4EF;color:#262920;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:28px 12px"><tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fffdfa;border:1px solid #DEDAD1;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 30px 20px;border-bottom:1px solid #E8E3DA"><div style="font-size:25px;font-weight:800;letter-spacing:-1px">droska <span style="color:#F957A4">SHIRT</span></div></td></tr><tr><td style="padding:32px 30px 20px"><p style="margin:0 0 10px;color:#B52D6B;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase">PEDIDO #${safeOrderId}</p><h1 style="margin:0 0 14px;font-size:30px;line-height:1.1;letter-spacing:-.6px">${escapeHtml(emailTitle)}</h1><p style="margin:0;color:#56564F;font-size:16px;line-height:1.6">${introduction}</p>${summary.html}</td></tr><tr><td style="padding:8px 30px 22px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${stepper}</tr></table></td></tr><tr><td style="padding:0 30px 30px"><a href="${escapeHtml(actionUrl)}" style="display:inline-block;margin:0 8px 8px 0;padding:13px 18px;border-radius:999px;background:#262920;color:#fff;text-decoration:none;font-size:14px;font-weight:700">${escapeHtml(actionLabel)} →</a><a href="${escapeHtml(whatsappUrl)}" style="display:inline-block;margin:0 0 8px;padding:13px 18px;border-radius:999px;background:#E4F6E8;color:#167B3C;border:1px solid #167B3C;text-decoration:none;font-size:14px;font-weight:700">💬 Hablar por WhatsApp</a></td></tr><tr><td style="padding:18px 30px;background:#F4F1EB;color:#6B6A62;font-size:12px;line-height:1.5">Estado actual: <strong style="color:#262920">${escapeHtml(label)}</strong><br>Droska · Hecho a tu pinta.</td></tr></table></td></tr></table></body></html>`,
   }
 }
 

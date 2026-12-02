@@ -212,6 +212,8 @@ El resumen completo precede al botón de guardar/publicar. Durante el guardado s
 
 El alta manual recorre Comprador/canal → Entrega → Productos → Datos de pago → Notas opcionales → Revisión. Retiro oculta y deshabilita región, comuna y dirección; volver a despacho conserva el borrador y exige los campos de destino. Los métodos de pago revelan solo sus campos activos. Si se solicita enviar instrucciones de pago, debe existir información de transferencia o un enlace válido.
 
+**Configuración → Cuentas de transferencia** permite agregar, editar y pausar cuentas para pedidos manuales. La lista identifica cada cuenta por su nombre y los últimos caracteres del número. En Datos de pago se elige una cuenta activa o se ingresan los datos de otra cuenta para ese pedido. Si hay una sola cuenta activa, se preselecciona. Al guardar el pedido se copian los datos de la cuenta elegida. Los correos de cobro muestran «Pagar con Mercado Pago» como enlace cuando se incluye una URL válida y muestran la URL completa en texto plano.
+
 Cada producto tiene su resumen y confirmación explícita. Una línea pendiente impide agregar otra; las anteriores se pueden editar o quitar mientras quede al menos una. Cambiar una línea exige reconfirmarla y actualiza el subtotal de productos. Los grupos de color mantienen identificadores únicos aunque se quite y vuelva a agregar una línea. El subtotal no incorpora despacho ni descuentos ajenos a la línea.
 
 Al abrir un pedido, la **Revisión técnica** aparece al inicio del detalle, antes de los datos del cliente, cobro y preparación de producción. El administrador puede marcar o retirar la revisión por producto desde ese bloque; el cambio se registra en el historial y no altera precios por sí solo.

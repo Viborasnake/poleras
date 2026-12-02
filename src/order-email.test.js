@@ -77,15 +77,39 @@ test('el correo de cobro avisa el plazo y deja de dar datos de una transferencia
     ...deliveryDetails, creative,
     payment_instructions: { transfer, transfer_due_at: deadline },
   });
-  for (const message of [render(new Date(Date.now() + 3_600_000).toISOString()), render(new Date(Date.now() + 3_600_000).toISOString(), true)]) {
-    assert.match(message.text, /60 minutos/);
-    assert.match(message.html, /No iniciaremos ningún trabajo hasta confirmar el pago/);
-    assert.match(message.text, /hora de Chile continental/);
-    assert.match(message.text, /12345678/);
+  const deadline = new Date(Date.now() + 3_600_000).toISOString();
+  const order = render(deadline);
+  assert.match(order.html, /Cómo pagar tu pedido/);
+  assert.match(order.html, /¡Hola, Ana!<br><br>Gracias por tu pedido/);
+  assert.match(order.text, /^¡Hola, Ana!\n\nGracias por tu pedido/);
+  for (const message of [order, render(deadline, true)]) {
+    for (const content of [message.html, message.text]) {
+      assert.match(content, /Tienes 60 minutos para transferir, hasta el .*hora de Chile continental/);
+      assert.match(content, /comprobante por WhatsApp o responder a este correo/);
+      assert.match(content, /En cuanto confirmemos el pago, empezaremos a preparar tu pedido/);
+      assert.match(content, /12345678/);
+    }
   }
+  assert.match(render(undefined).text, /60 minutos para transferir desde que recibes los datos/);
   const expired = render(new Date(Date.now() - 60_000).toISOString());
-  assert.match(expired.text, /El plazo de transferencia venció/);
-  assert.doesNotMatch(expired.html, /12345678/);
+  for (const content of [expired.html, expired.text]) {
+    assert.match(content, /El plazo para transferir terminó/);
+    assert.match(content, /escríbenos antes de transferir/);
+    assert.doesNotMatch(content, /12345678/);
+  }
+});
+
+test('el correo de cobro enlaza Mercado Pago en HTML y conserva la URL en texto plano', () => {
+  const url = 'https://mpago.la/ejemplo?orden=62&referencia=pedido';
+  const render = mercado_pago_url => buildOrderEmail('Ana', '62', 'submitted', 'https://droska.frontbook.cl', true, {
+    ...deliveryDetails, payment_instructions: {mercado_pago_url},
+  });
+  const email = render(url);
+  assert.match(email.html, /<a href="https:\/\/mpago\.la\/ejemplo\?orden=62&amp;referencia=pedido"[^>]*>Pagar con Mercado Pago<\/a>/);
+  assert.ok(email.text.includes(`Pagar con Mercado Pago: ${url}`));
+  const invalid = render('ftp://mpago.la/ejemplo');
+  assert.doesNotMatch(invalid.html, /Pagar con Mercado Pago|ftp:/);
+  assert.doesNotMatch(invalid.text, /Pagar con Mercado Pago|ftp:/);
 });
 
 test('el correo de cierre enlaza la invitación individual en HTML y texto', () => {

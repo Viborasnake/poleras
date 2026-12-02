@@ -1,5 +1,6 @@
 import {mountAdminFormDisclosure,adminFieldSummary,adminStepSnapshot,unmountAdminFormDisclosure} from './admin-form-disclosure.js';
 import {focusDisclosure} from './progressive-disclosure.js';
+import {transferForManualOrder} from './admin-transfer-accounts.js';
 
 function lineEditor(form,kind,onChange){
  const root=form.querySelector(kind==='manual'?'#manual-items':'#edit-order-items'),add=form.querySelector(kind==='manual'?'#add-manual-item':'#add-edit-order-item'),records=new Map(),abort=new AbortController(),signal=abort.signal;
@@ -28,11 +29,18 @@ export function mountAdminOrderDisclosure(form,kind){
  unmountAdminFormDisclosure(form);let controller=null;
  const sections=[...form.querySelectorAll(':scope > .admin-form-section')],abort=new AbortController(),signal=abort.signal;
  const saved=[];
- const deliveryNames=['region','commune','address','address_extra'],paymentNames=['transfer_holder','transfer_bank','transfer_account_type','transfer_account_number','transfer_rut','transfer_email','mercado_pago_url'];
+ const deliveryNames=['region','commune','address','address_extra'],paymentNames=['transfer_account_id','transfer_holder','transfer_bank','transfer_account_type','transfer_account_number','transfer_rut','transfer_email','mercado_pago_url'];
+ const picker=form.querySelector('[data-transfer-picker]');
  for(const name of [...deliveryNames,...paymentNames]){const field=form.elements.namedItem(name);if(field)saved.push({field,disabled:field.disabled,required:field.required,label:field.closest('label'),hidden:field.closest('label').hidden})}
  function conditional(){
   const delivery=form.elements.fulfillment.value==='delivery';
-  for(const item of saved){let show=deliveryNames.includes(item.field.name)?delivery:item.field.name==='mercado_pago_url'?form.elements.payment_mercado_pago_enabled?.checked:form.elements.payment_transfer_enabled?.checked;item.label.hidden=!show;item.field.disabled=!show;item.field.required=delivery&&['region','commune','address'].includes(item.field.name)||show&&item.field.name==='mercado_pago_url';}
+  const transferEnabled=form.elements.payment_transfer_enabled?.checked;
+  if(picker)picker.hidden=!transferEnabled;
+  for(const item of saved){
+   const name=item.field.name;
+   const show=deliveryNames.includes(name)?delivery:name==='mercado_pago_url'?form.elements.payment_mercado_pago_enabled?.checked:transferEnabled&&(name==='transfer_account_id'||form.elements.transfer_account_id.value==='manual');
+   item.label.hidden=!show;item.field.disabled=!show;item.field.required=delivery&&['region','commune','address'].includes(name)||show&&name==='mercado_pago_url';
+  }
  }
  form.addEventListener('change',()=>{conditional();controller?.refresh()},{signal});conditional();
  const lines=lineEditor(form,kind,()=>controller?.refresh());
@@ -41,7 +49,7 @@ export function mountAdminOrderDisclosure(form,kind){
   {id:'delivery',title:'Entrega',nodes:[sections[1]],summary:()=>form.elements.fulfillment.value==='pickup'?['Retiro en tienda',form.elements.delivery_notes.value.trim()&&`Indicaciones: ${form.elements.delivery_notes.value.trim()}`].filter(Boolean).join(' · '):adminFieldSummary(sections[1],{limit:Infinity})},
   {id:'products',title:'Productos',nodes:[sections[2]],summary:()=>lines.summary(),valid:()=>lines.valid(),error:'Confirma cada producto antes de continuar. Puedes editar las líneas anteriores.'},
  ];
- if(kind==='manual')specs.push({id:'payment',title:'Datos de pago',nodes:[sections[3]],valid:()=>!form.elements.send_payment_email.checked||form.elements.payment_mercado_pago_enabled.checked&&Boolean(form.elements.mercado_pago_url.value.trim())||form.elements.payment_transfer_enabled.checked&&paymentNames.filter(name=>name.startsWith('transfer_')).some(name=>form.elements.namedItem(name)?.value.trim()),error:'Agrega datos de transferencia o un link válido, o desactiva el envío de datos de pago.'});
+ if(kind==='manual')specs.push({id:'payment',title:'Datos de pago',nodes:[sections[3]],valid:()=>!form.elements.send_payment_email.checked||form.elements.payment_mercado_pago_enabled.checked&&Boolean(form.elements.mercado_pago_url.value.trim())||Boolean(transferForManualOrder(form)),error:'Elige una cuenta de transferencia o agrega un enlace de pago para enviar el correo.'});
  specs.push({id:'notes',title:'Notas internas opcionales',nodes:[sections.at(-1)]});
  controller=mountAdminFormDisclosure(form,kind,{specs,editableSections:kind==='edit',onDestroy:()=>{lines.destroy();abort.abort();for(const item of saved){item.field.disabled=item.disabled;item.field.required=item.required;item.label.hidden=item.hidden}}});
  return controller;
