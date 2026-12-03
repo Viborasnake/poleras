@@ -1,20 +1,41 @@
 /** Small, deterministic cleanup passes used after screening. */
+export const maxWhiteCutoutPreSmooth = 5
+export function maxPreSmooth(settings: {enabled: boolean; background: string}) {
+  return !settings.enabled && settings.background === 'white' ? maxWhiteCutoutPreSmooth : 2
+}
+
 export function smoothRgba(data: Uint8ClampedArray, width: number, height: number, radius: number) {
-  const r = Math.max(0, Math.min(2, Math.round(radius)))
+  const r = Math.max(0, Math.min(maxWhiteCutoutPreSmooth, Math.round(radius)))
   if (!r) return data
   const out = new Uint8ClampedArray(data.length)
   const area = (r * 2 + 1) ** 2
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    let rr = 0, gg = 0, bb = 0, aa = 0
-    for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) {
-      const nx = Math.max(0, Math.min(width - 1, x + ox))
-      const ny = Math.max(0, Math.min(height - 1, y + oy))
-      const i = (ny * width + nx) * 4
-      rr += data[i]; gg += data[i + 1]; bb += data[i + 2]; aa += data[i + 3]
+  const stride = width * 4
+  const columns = new Uint16Array(stride)
+  const sum = new Uint16Array(4)
+  const clampX = (x: number) => Math.max(0, Math.min(width - 1, x)) * 4
+  const clampY = (y: number) => Math.max(0, Math.min(height - 1, y)) * stride
+
+  // Slide the same clamped box over the rows and columns, rounding only once.
+  for (let dy = -r; dy <= r; dy++) {
+    const row = clampY(dy)
+    for (let i = 0; i < stride; i++) columns[i] += data[row + i]
+  }
+  for (let y = 0; y < height; y++) {
+    sum.fill(0)
+    for (let dx = -r; dx <= r; dx++) {
+      const column = clampX(dx)
+      for (let c = 0; c < 4; c++) sum[c] += columns[column + c]
     }
-    const i = (y * width + x) * 4
-    out[i] = Math.round(rr / area); out[i + 1] = Math.round(gg / area)
-    out[i + 2] = Math.round(bb / area); out[i + 3] = Math.round(aa / area)
+    for (let x = 0; x < width; x++) {
+      const i = y * stride + x * 4
+      const left = clampX(x - r), right = clampX(x + r + 1)
+      for (let c = 0; c < 4; c++) {
+        out[i + c] = Math.round(sum[c] / area)
+        sum[c] += columns[right + c] - columns[left + c]
+      }
+    }
+    const top = clampY(y - r), bottom = clampY(y + r + 1)
+    for (let i = 0; i < stride; i++) columns[i] += data[bottom + i] - data[top + i]
   }
   return out
 }

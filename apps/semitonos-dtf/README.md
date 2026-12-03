@@ -77,6 +77,8 @@ En semitono a color, **Eliminar fondo → Limpiar ruido en sombras** (negro) o *
 
 **Prenda clara → Sin semitono → Quitar fondo blanco** retira únicamente los tonos claros conectados al borde y conserva colores interiores. El umbral controla qué tonos se consideran fondo; si el pelaje claro conecta con el exterior, también puede eliminarse. La vista de prenda por sí sola no cambia el procesamiento.
 
+En **Eliminar fondo → Blanco**, «Dónde quitar blancos» permite activar «Solo desde el borde» en el diseño abierto. Un umbral más bajo abarca tonos más oscuros. Pinta con «Recuperar detalle» sobre huecos del recorte o con «Borrar residuos» sobre pintitas que deban quedar transparentes. Los trazos se guardan con el proyecto y admiten Deshacer y Rehacer. Para este modo, **Refinamiento → Suavizado previo** admite hasta 5 px y actúa sobre todo el diseño.
+
 Pruebas del motor:
 
 ```bash

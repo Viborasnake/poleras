@@ -22,6 +22,8 @@ import {isEdgeMaskStyle,type EdgeMaskStyle} from './edge-mask'
 import EdgeMaskPicker from './EdgeMaskPicker'
 import {appendContourStroke, contourPadding, defaultContourBand, maxContourWidth, validContourBand, type ContourBand, type ContourBrushMode} from './contour-band'
 import {normalizedArtwork, type EdgeRepairStroke} from './edge-decontamination'
+import {maxPreSmooth,maxWhiteCutoutPreSmooth} from './refine'
+import type {WhiteRetouchMode,WhiteRetouchStroke} from './white-retouch'
 import {isPreviewColor,type PreviewColor} from './preview-colors'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Crop, Download, Eraser, FolderOpen, Frame, Hand, Image as ImageIcon, Info, Layers3, Minus, Pipette, Plus, RotateCcw, Ruler, SlidersHorizontal, Sparkles, SwatchBook, Trash2, Upload, ZoomIn } from 'lucide-react'
 import HalftoneWorker from './halftone.worker?worker&inline'
@@ -29,6 +31,7 @@ import HalftoneWorker from './halftone.worker?worker&inline'
 type Shape = 'circle' | 'square' | 'line'
 type ViewMode = 'result' | 'split' | 'original'
 type ComparisonTarget = 'result' | 'rescale' | 'background'
+type BrushMode = 'clean' | 'color' | 'edge-repair' | ContourBrushMode | WhiteRetouchMode
 type WorkflowDestination = {step: 1 | 2 | 3 | 4 | 5; panel?: 'size' | 'garment' | 'retoque' | 'trama' | 'refinamiento'; tool: 'design' | 'gang'}
 type PrintReviewAction = 'export' | 'resized' | 'gang'
 
@@ -48,6 +51,7 @@ export type Settings = {
   colorRange?: ColorRange
   customBase?: 'black' | 'white'
   whiteRemoval?: 'all' | 'connected'
+  whiteRetouch?: WhiteRetouchStroke[]
   whiteDetail?: number
   backgroundCleanup?: number
   tolerance: number
@@ -155,7 +159,7 @@ function readSavedPresets(): SavedPreset[] {
       if (!p || typeof p.id !== 'string' || !p.id.startsWith('saved:') || typeof p.name !== 'string' || !p.name.trim() || !p.settings) return false
       const s = p.settings
       if(p.garment!==undefined&&!['dark','light'].includes(p.garment))return false
-      const ranges = {lpi:[12,65],angle:[0,90],size:[45,125],contrast:[50,180],brightness:[60,140],whiteCutoff:[170,255],tolerance:[0,100],featherMm:[0,30],trimMm:[0,15],cornerRadiusMm:[0,50],edgeMaskSizeMm:[0.5,20],sharpness:[0,100],gamma:[.5,2],temperature:[-100,100],tint:[-100,100],autoColorStrength:[0,100],autoToneStrength:[0,100],autoContrastStrength:[0,100],preSmooth:[0,2],particleMinSize:[0,12],minDotSize:[0,2],contourShrinkPx:[0,4],protectSolidTolerance:[0,100],flattenColorTolerance:[0,100]}
+      const ranges = {lpi:[12,65],angle:[0,90],size:[45,125],contrast:[50,180],brightness:[60,140],whiteCutoff:[170,255],tolerance:[0,100],featherMm:[0,30],trimMm:[0,15],cornerRadiusMm:[0,50],edgeMaskSizeMm:[0.5,20],sharpness:[0,100],gamma:[.5,2],temperature:[-100,100],tint:[-100,100],autoColorStrength:[0,100],autoToneStrength:[0,100],autoContrastStrength:[0,100],preSmooth:[0,maxWhiteCutoutPreSmooth],particleMinSize:[0,12],minDotSize:[0,2],contourShrinkPx:[0,4],protectSolidTolerance:[0,100],flattenColorTolerance:[0,100]}
       return Object.entries(ranges).every(([key,[min,max]]) => Number.isFinite(s[key]) && s[key] >= min && s[key] <= max)
         && ['circle','square','line'].includes(s.shape) && ['black','white','none','custom'].includes(s.background)
         && (s.colorRange===undefined||validColorRange(s.colorRange))
@@ -225,6 +229,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
   const [brushTool, setBrushTool] = useState(false)
   const [colorBrushTool, setColorBrushTool] = useState(false)
   const [edgeRepairTool, setEdgeRepairTool] = useState(false)
+  const [whiteBrush, setWhiteBrush] = useState<WhiteRetouchMode|null>(null)
   const [contourBrush,setContourBrush] = useState<ContourBrushMode|null>(null)
   const [contourBrushWidth,setContourBrushWidth] = useState<number>()
   const keyboardBrushPoint = useRef<CanvasPoint>({x:.5,y:.5})
@@ -241,7 +246,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
   const eraseHistory = useRef<{past:Uint8Array[];future:Uint8Array[]}>({past:[],future:[]})
   const colorCorrectionHistory = useRef<{past:Uint8Array[];future:Uint8Array[]}>({past:[],future:[]})
   const brushStroke = useRef<{
-    id:number;mode:'clean'|'color'|'edge-repair'|ContourBrushMode;canvas:HTMLCanvasElement;diameter:number;point:CanvasPoint|null
+    id:number;mode:BrushMode;canvas:HTMLCanvasElement;diameter:number;point:CanvasPoint|null
     display:{width:number;height:number};bitmap:{width:number;height:number};segments:{from:CanvasPoint;to:CanvasPoint}[]
   }|null>(null)
   const [spaceHeld, setSpaceHeld] = useState(false)
@@ -297,6 +302,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
   const togglePanel = (panel:PanelKey) => {
     if (panel !== 'trama' || !collapsedPanels.trama) setContourBrush(null)
     setEdgeRepairTool(false)
+    setWhiteBrush(null)
     setCollapsedPanels(current => {
       if (current[panel]) return {presets:true,garment:true,size:true,crop:true,retoque:true,background:true,trama:true,refinamiento:true,ajustes:true,edges:true,[panel]:false}
       return {presets:true,garment:true,size:true,crop:true,retoque:true,background:true,trama:true,refinamiento:true,ajustes:true,edges:true}
@@ -310,6 +316,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
     }
     if(destination.step!==2)setContourBrush(null)
     setEdgeRepairTool(false)
+    setWhiteBrush(null)
     setWorkflowStep(destination.step)
     setTool(destination.tool)
     if (destination.panel) openWorkflowPanel(destination.panel)
@@ -438,7 +445,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
       ...current,contourBand:appendContourStroke(current.contourBand,segments,mode,diameter,displayWidth,bitmap,padding,contourWidenWidth)
     } : current)
   }
-  const commitEdgeRepair = (segments: {from:CanvasPoint;to:CanvasPoint}[], diameter:number, displayWidth:number) => {
+  const commitBackgroundRetouch = (mode: 'edge-repair' | WhiteRetouchMode, segments: {from:CanvasPoint;to:CanvasPoint}[], diameter:number, displayWidth:number) => {
     const image=imageRef.current
     if (!image || !segments.length) return
     const area=normalizedArtwork(crop,image.naturalWidth,image.naturalHeight)
@@ -446,11 +453,13 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
     const radius=diameter*area.width/(2*displayWidth)
     setPreset('custom')
     setSettings(current=>{
-      const strokes=current.edgeRepair??[]
-      const available=maxSelectionStrokes-strokes.length
+      const strokes=mode==='edge-repair' ? current.edgeRepair : current.whiteRetouch
+      const available=maxSelectionStrokes-(strokes?.length??0)
       if (available<=0) return current
       const added=segments.slice(0,available).map(({from,to})=>({from:toArtwork(from),to:toArtwork(to),radius}))
-      return {...current,edgeRepair:[...strokes,...added]}
+      return mode==='edge-repair'
+        ? {...current,edgeRepair:[...(current.edgeRepair??[]),...added]}
+        : {...current,whiteRetouch:[...(current.whiteRetouch??[]),...added.map(stroke=>({...stroke,mode}))]}
     })
   }
   const paintBrushAt = (stroke: NonNullable<typeof brushStroke.current>, point: CanvasPoint) => {
@@ -464,8 +473,8 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
     if (stroke.mode==='clean') ctx.globalCompositeOperation='source-over'
   }
   const startBrush = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if ((!brushPreviewEnabled && !pickerPreviewEnabled) || e.button !== 0 || brushStroke.current || processing || exporting || (activeContourBrush && readyKey !== renderKey)) return
-    const canvas = pickerPreviewEnabled || colorBrushTool || edgeRepairTool ? sourceCanvas.current : resultCanvas.current
+    if ((!brushPreviewEnabled && !pickerPreviewEnabled) || e.button !== 0 || brushStroke.current || processing || exporting || ((activeContourBrush || activeWhiteBrush) && readyKey !== renderKey)) return
+    const canvas = pickerPreviewEnabled || artworkBrush ? sourceCanvas.current : resultCanvas.current
     if (!canvas?.width || !canvas.height) return
     const rect = canvas.getBoundingClientRect()
     const artwork = trackBrushCursor(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY)
@@ -480,13 +489,13 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
       return
     }
     if (!artwork || !canPaintAt(artwork)) return
-    const mode = activeContourBrush ?? (edgeRepairTool ? 'edge-repair' : colorBrushTool ? 'color' : 'clean')
+    const mode = activeContourBrush ?? backgroundBrush ?? (colorBrushTool ? 'color' : 'clean')
     if (mode!=='clean' && brushGuide.current) {
       const guide=brushGuide.current
       const scale=Math.min(1,1600/rect.width,1600/rect.height)
       guide.width=Math.max(1,Math.round(rect.width*scale));guide.height=Math.max(1,Math.round(rect.height*scale))
       const ctx=guide.getContext('2d')!
-      ctx.fillStyle=ctx.strokeStyle=getComputedStyle(guide).getPropertyValue(mode==='exclude'?'--ds-warning':'--ds-pink').trim()
+      ctx.fillStyle=ctx.strokeStyle=getComputedStyle(guide).getPropertyValue(mode==='exclude'||mode==='erase-white'?'--ds-warning':'--ds-pink').trim()
     }
     e.preventDefault()
     const stroke={id:e.pointerId,mode,canvas,diameter:brushSize,display:rect,bitmap:{width:canvas.width,height:canvas.height},point:null,segments:[]} as NonNullable<typeof brushStroke.current>
@@ -511,9 +520,9 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
     if (stroke?.id === e.pointerId) {
       brushStroke.current = null
       const {canvas,bitmap,mode,segments,display,diameter} = stroke
-      if (mode==='edge-repair') {
+      if (mode==='edge-repair'||mode==='restore-white'||mode==='erase-white') {
         if (e.type==='pointerup' && canvas.width===bitmap.width && canvas.height===bitmap.height) {
-          commitEdgeRepair(segments,diameter,display.width)
+          commitBackgroundRetouch(mode,segments,diameter,display.width)
         }
         const guide=brushGuide.current
         guide?.getContext('2d')?.clearRect(0,0,guide.width,guide.height)
@@ -543,7 +552,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
 
   const paintWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const canvas = resultCanvas.current
-    if ((!activeContourBrush && !edgeRepairTool) || !brushPreviewEnabled || !canvas) return
+    if (!keyboardBrushActive || !canvas) return
     const point = keyboardBrushPoint.current
     const rect = canvas.getBoundingClientRect()
     if (!rect.width || !rect.height) return
@@ -551,10 +560,10 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
       event.preventDefault()
       if (!event.repeat && !exporting && readyKey===renderKey && canPaintAt(point)) {
         if (activeContourBrush) commitContourStroke(activeContourBrush,[{from:point,to:point}],brushSize,rect.width,canvas)
-        else if (sourceCanvas.current) {
+        else if (backgroundBrush && sourceCanvas.current) {
           const sourceRect=sourceCanvas.current.getBoundingClientRect()
           const target=canvasPoint(sourceRect,rect.left+point.x*rect.width,rect.top+point.y*rect.height)
-          if (target) commitEdgeRepair([{from:target,to:target}],brushSize,sourceRect.width)
+          if (target) commitBackgroundRetouch(backgroundBrush,[{from:target,to:target}],brushSize,sourceRect.width)
         }
         positionBrushCursor(brushCursor.current,point,rect)
       }
@@ -631,7 +640,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
     setPreset('custom')
     if (panel === 'size') { setCrop(null); setDpi(300); setLastPrintSize(''); setWidthCm((dimensions.width / 300 * 2.54).toFixed(4)); setSettings(s => ({...s, resampleMethod: defaults.resampleMethod, sharpness: defaults.sharpness})); return }
     if (panel === 'retoque') { setSettings(s => ({...s, flattenColor: defaults.flattenColor, flattenColorValue: defaults.flattenColorValue, flattenColorTolerance: defaults.flattenColorTolerance})); colorCorrection.current=null;colorCorrectionHistory.current={past:[],future:[]}; setColorCorrectionVersion(v=>v+1);setHistoryCounts({undo:(history.current?.past.length??0)+eraseHistory.current.past.length,redo:(history.current?.future.length??0)+eraseHistory.current.future.length}); setPickColorTool(false); setColorBrushTool(false); return }
-    if (panel === 'background') { setSettings(s => ({...s, background: defaults.background, colorRange: undefined, customBase: undefined, whiteRemoval: defaults.whiteRemoval, whiteCutoff: defaults.whiteCutoff, tolerance: defaults.tolerance, backgroundCleanup: defaults.backgroundCleanup, edgeRepair:undefined})); return }
+    if (panel === 'background') { setWhiteBrush(null); setSettings(s => ({...s, background: defaults.background, colorRange: undefined, customBase: undefined, whiteRemoval: defaults.whiteRemoval, whiteCutoff: defaults.whiteCutoff, tolerance: defaults.tolerance, backgroundCleanup: defaults.backgroundCleanup, edgeRepair:undefined, whiteRetouch:undefined})); return }
     if (panel === 'trama') { setSettings(s => ({...s, affectedColors:undefined,protectedColors:undefined,contourBand:undefined,organic:0,screenScope: defaults.screenScope, lpi: defaults.lpi, angle: defaults.angle, shape: defaults.shape, size: defaults.size, preserveColor: defaults.preserveColor, invert: defaults.invert, solidAlpha: defaults.solidAlpha, whiteDetail: defaults.whiteDetail})); return }
     if (panel === 'refinamiento') { setSettings(s => ({...s, preSmooth: defaults.preSmooth, particleMinSize: defaults.particleMinSize, minDotSize: defaults.minDotSize, contourShrinkPx: defaults.contourShrinkPx, protectSolid: defaults.protectSolid, protectSolidColor: defaults.protectSolidColor, protectSolidTolerance: defaults.protectSolidTolerance, protectSmoothEdge: defaults.protectSmoothEdge})); clearManualBrush(); return }
     if (panel === 'ajustes') { setSettings(s => ({...s, contrast: defaults.contrast, brightness: defaults.brightness, gamma: defaults.gamma, temperature: defaults.temperature, tint: defaults.tint, autoTone: defaults.autoTone, autoContrast: defaults.autoContrast, autoColor: defaults.autoColor, autoToneStrength: defaults.autoToneStrength, autoContrastStrength: defaults.autoContrastStrength, autoColorStrength: defaults.autoColorStrength})); return }
@@ -641,6 +650,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
   const applyPreset = (key:string) => {
     const p=presets[key]
     if(!p)return
+    setWhiteBrush(null)
     clearManualBrush()
     setSettings(s=>({...s,...p.values,resampleMethod:s.resampleMethod,sharpness:s.sharpness}))
     setGarment(p.garment);setPreset(key);setPresetMessage('')
@@ -653,6 +663,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
     setPreset('custom')
   }
   const choosePresetMode = (mode:PresetMode) => {
+    setWhiteBrush(null)
     update('enabled', mode === 'halftone')
     setView('result')
   }
@@ -668,7 +679,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
     const existing = readSavedPresets()
     let name = baseName, suffix = 2
     while (existing.some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) name = `${baseName} (${suffix++})`
-    const saved: SavedPreset = {id:`saved:${crypto.randomUUID()}`,name,garment:activeGarment,settings:{...settings,edgeRepair:undefined,edgeSides:[...settings.edgeSides]}}
+    const saved: SavedPreset = {id:`saved:${crypto.randomUUID()}`,name,garment:activeGarment,settings:{...settings,edgeRepair:undefined,whiteRetouch:undefined,edgeSides:[...settings.edgeSides]}}
     try {
       localStorage.setItem(presetStorageKey, JSON.stringify([...existing,saved]))
       setSavedPresets([...existing,saved])
@@ -721,24 +732,29 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
   const processing = loading || (!!printOutput && readyKey !== renderKey && !error)
   const retouchPreview = !!fileName && !!displaySize && comparisonTarget !== 'rescale' && !handActive && !panning
   const activeContourBrush = settings.enabled && settings.contourBand ? contourBrush : null
+  const whiteCutout = !settings.enabled && settings.background === 'white'
+  const activeWhiteBrush = whiteCutout ? whiteBrush : null
+  const backgroundBrush = activeWhiteBrush ?? (edgeRepairTool ? 'edge-repair' : null)
+  const artworkBrush = colorBrushTool || !!backgroundBrush
   const automaticContourWidth = settings.contourBand?.widthPx ?? defaultContourBand.widthPx
   const minWidenWidth = Math.min(maxContourWidth,automaticContourWidth + 1)
   const suggestedWidenWidth = Math.min(maxContourWidth,Math.max(automaticContourWidth + 8,Math.round(automaticContourWidth * 1.5)))
   const contourWidenWidth = Math.max(minWidenWidth,contourBrushWidth ?? suggestedWidenWidth)
-  const brushPreviewEnabled = retouchPreview && view !== 'original' && (brushTool || colorBrushTool || edgeRepairTool || !!activeContourBrush)
-  const keyboardBrushActive = brushPreviewEnabled && (!!activeContourBrush || edgeRepairTool)
+  const brushPreviewEnabled = retouchPreview && view !== 'original' && (brushTool || artworkBrush || !!activeContourBrush)
+  const keyboardBrushActive = brushPreviewEnabled && (!!activeContourBrush || !!backgroundBrush)
   const pickerPreviewEnabled = retouchPreview && pickColorTool
-  const toggleRetouchTool = (mode: 'clean'|'color'|'picker'|'edge-repair'|ContourBrushMode) => {
-    const activate = !({clean:brushTool,color:colorBrushTool,picker:pickColorTool,'edge-repair':edgeRepairTool,widen:activeContourBrush==='widen',exclude:activeContourBrush==='exclude'}[mode])
+  const toggleRetouchTool = (mode: BrushMode | 'picker') => {
+    const activate = !({clean:brushTool,color:colorBrushTool,picker:pickColorTool,'edge-repair':edgeRepairTool,widen:activeContourBrush==='widen',exclude:activeContourBrush==='exclude','restore-white':activeWhiteBrush==='restore-white','erase-white':activeWhiteBrush==='erase-white'}[mode])
     setBrushTool(activate && mode === 'clean')
     setColorBrushTool(activate && mode === 'color')
     setEdgeRepairTool(activate && mode === 'edge-repair')
+    setWhiteBrush(activate && (mode==='restore-white'||mode==='erase-white') ? mode : null)
     setPickColorTool(activate && mode === 'picker')
     setContourBrush(activate && (mode==='widen'||mode==='exclude') ? mode : null)
     clearBrushCursor()
     if (!activate) return
     setHandTool(false)
-    if (comparisonTarget === 'rescale') setComparisonTarget('result')
+    if (comparisonTarget === 'rescale' || mode==='restore-white' || mode==='erase-white') setComparisonTarget('result')
     if (mode !== 'picker') setView('result')
   }
   const neuralProcessing=settings.resampleMethod==='neural2'||settings.resampleMethod==='neural4'
@@ -785,7 +801,8 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
       imageRef.current = img
       setContourBrush(null)
       setEdgeRepairTool(false)
-      if (!document) setSettings(current=>({...current,edgeRepair:undefined,
+      setWhiteBrush(null)
+      if (!document) setSettings(current=>({...current,edgeRepair:undefined,whiteRetouch:undefined,
         contourBand:current.contourBand?.strokes?.length ? {...current.contourBand,strokes:undefined} : current.contourBand}))
       manualErase.current = null
       colorCorrection.current = null
@@ -1076,6 +1093,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
     setBrushTool(false)
     setColorBrushTool(false)
     setEdgeRepairTool(false)
+    setWhiteBrush(null)
     setPickColorTool(false)
     setContourBrush(null)
     setPendingWorkflowDestination(null)
@@ -1228,7 +1246,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
               const key = e.target.value
               const saved = savedPresets.find(p => p.id === key)
               setPresetMessage('');setRenamingPreset(false)
-              if(saved){setSettings(current=>({...saved.settings,edgeRepair:current.edgeRepair,edgeSides:[...saved.settings.edgeSides]}));if(saved.garment)setGarment(saved.garment);setPreset(key);setComparisonTarget('result');setView('result');if(saved.settings.background==='black'||saved.settings.background==='white')setPreviewBg(saved.settings.background);else if(saved.garment)setPreviewBg(saved.garment==='light'?'white':'black')}
+              if(saved){setSettings(current=>({...saved.settings,edgeRepair:current.edgeRepair,whiteRetouch:current.whiteRetouch,edgeSides:[...saved.settings.edgeSides]}));if(saved.garment)setGarment(saved.garment);setPreset(key);setComparisonTarget('result');setView('result');if(saved.settings.background==='black'||saved.settings.background==='white')setPreviewBg(saved.settings.background);else if(saved.garment)setPreviewBg(saved.garment==='light'?'white':'black')}
               else applyPreset(key)
             }}><option value="custom" disabled>Personalizado</option><optgroup label={`${activeGarment==='dark'?'Prenda oscura':'Prenda clara'} · ${presetMode==='halftone'?'Semitono':'Sin semitono'}`}>{visiblePresets.map(([key,p]) => <option key={key} value={key}>{p.label}</option>)}</optgroup>{savedPresets.length>0 && <optgroup label="Mis presets">{savedPresets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>}</select></label>
             <p className="help-text">{preset in presets ? presets[preset].description : preset.startsWith('saved:') ? 'Preset guardado: trama, nitidez, fondo y bordes. El tamaño de impresión se mantiene.' : 'Ajustes personalizados.'}</p>
@@ -1399,8 +1417,24 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
           <section className={`control-card ${collapsedPanels.background ? '' : 'open'}`}><button className="section-heading" data-flow-order="3" aria-expanded={!collapsedPanels.background} aria-controls="background-controls" onClick={()=>togglePanel('background')}><span><Eraser size={17} /> Eliminar fondo</span><ChevronDown size={17}/></button><div className="section-body" id="background-controls" hidden={collapsedPanels.background}>
             <button type="button" className="text-button panel-reset" onClick={()=>resetPanel('background')}>Restablecer valores</button>
             <p className="help-text">1. Borra únicamente el fondo que no se imprimirá. Este paso cambia la transparencia; no genera puntos. Luego elige las zonas con trama en Semitono.</p>
-            <div className="segmented"><button className={settings.background === 'black' ? 'active' : ''} onClick={() => update('background', 'black')}>Negro</button><button className={settings.background === 'white' ? 'active' : ''} onClick={() => update('background', 'white')}>Blanco</button><button className={settings.background === 'none' ? 'active' : ''} onClick={() => update('background', 'none')}>Ninguno</button></div>
+            <div className="segmented"><button className={settings.background === 'black' ? 'active' : ''} onClick={() => {setWhiteBrush(null);update('background', 'black')}}>Negro</button><button className={settings.background === 'white' ? 'active' : ''} onClick={() => update('background', 'white')}>Blanco</button><button className={settings.background === 'none' ? 'active' : ''} onClick={() => {setWhiteBrush(null);update('background', 'none')}}>Ninguno</button></div>
             {!settings.enabled && <><div className="row-label"><span>Alfa sólido (DTF)</span><Toggle checked={settings.solidAlpha} onChange={v => update('solidAlpha', v)} /></div><p className="help-text">Activo: todo píxel visible se exporta opaco (alfa 255); las zonas ya transparentes y el fondo eliminado permanecen transparentes. Úsalo para DTF si no necesitas transparencias suaves.</p></>}
+            {whiteCutout && <label className="field">Dónde quitar blancos<select value={settings.whiteRemoval??'all'} onChange={e=>update('whiteRemoval',e.target.value as Settings['whiteRemoval'])}>
+              <option value="connected">Solo desde el borde</option><option value="all">En todo el diseño</option>
+            </select></label>}
+            {whiteCutout && <>
+              <RangeControl label="Umbral de blancos" value={settings.whiteCutoff} min={170} max={255} onChange={(v) => update('whiteCutoff', v)} />
+              <p className="help-text">«Solo desde el borde» conserva los blancos encerrados en el dibujo. Baja el umbral para incluir tonos más oscuros en el recorte.</p>
+              <div className="segmented preset-segments" role="group" aria-label="Pincel de fondo blanco">
+                <button type="button" className={activeWhiteBrush==='restore-white'?'active':''} aria-pressed={activeWhiteBrush==='restore-white'} disabled={!displaySize} onClick={()=>toggleRetouchTool('restore-white')}>Recuperar detalle</button>
+                <button type="button" className={activeWhiteBrush==='erase-white'?'active':''} aria-pressed={activeWhiteBrush==='erase-white'} disabled={!displaySize} onClick={()=>toggleRetouchTool('erase-white')}>Borrar residuos</button>
+              </div>
+              {activeWhiteBrush && <>
+                <RangeControl label="Tamaño del pincel" value={brushSize} min={4} max={120} unit=" px" onChange={setBrushSize}/>
+                <p className="help-text" id="white-retouch-help">{activeWhiteBrush==='restore-white'?'Pinta sobre los huecos para proteger el color original del recorte.':'Pinta sobre las pintitas que aún quedan para volverlas transparentes.'} En el lienzo, las flechas mueven el pincel e Intro o Espacio aplican el retoque.</p>
+              </>}
+              {!!settings.whiteRetouch?.length && <button type="button" className="text-button" onClick={()=>update('whiteRetouch',undefined)}>Restablecer retoques de fondo blanco</button>}
+            </>}
             <button type="button" className={`btn ${edgeRepairTool?'active':''}`} aria-pressed={edgeRepairTool} disabled={!displaySize || (!edgeRepairTool && processing)} onClick={()=>toggleRetouchTool('edge-repair')}><Pipette size={16} aria-hidden="true"/> Descontaminar borde</button>
             {edgeRepairTool && <>
               <RangeControl label="Tamaño del pincel" value={brushSize} min={4} max={120} unit=" px" onChange={setBrushSize} />
@@ -1412,8 +1446,10 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
               ?`Colores a borrar: ${settings.colorRange.colors.join(', ')}. Tolerancia ${settings.colorRange.tolerance}%.`
               :'Usa el gotero para elegir colores que quieras borrar.'}</p>}
             {settings.background === 'black' && <RangeControl label="Tolerancia al negro" value={settings.tolerance} min={0} max={100} onChange={(v) => update('tolerance', v)} />}
-            {settings.background === 'white' && <RangeControl label="Umbral de blancos" value={settings.whiteCutoff} min={170} max={255} onChange={(v) => update('whiteCutoff', v)} />}
-            {settings.background==='white' && <p className="help-text">Elimina los blancos dentro del umbral. Para borrar un tono específico, como crema, usa el gotero. Los colores conservados se mantienen para el paso de trama.</p>}
+            {settings.background==='white' && !whiteCutout && <>
+              <RangeControl label="Umbral de blancos" value={settings.whiteCutoff} min={170} max={255} onChange={(v) => update('whiteCutoff', v)} />
+              <p className="help-text">Elimina los blancos dentro del umbral. Para borrar un tono específico, como crema, usa el gotero. Los colores conservados se mantienen para el paso de trama.</p>
+            </>}
             <p className="help-text">«Vista sobre» cambia solo la previsualización. La eliminación de fondo se elige aquí.</p>
           </div></section>
 
@@ -1430,7 +1466,8 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
                 <p className="help-text">Elimina islas de tinta conectadas menores al tamaño indicado. 0 px desactiva la limpieza.</p>
                 <RangeControl label="Tamaño mínimo de punto" value={settings.minDotSize} min={0} max={2} step={0.1} unit=" px" onChange={v => update('minDotSize', v)} />
                 <p className="help-text">Descarta puntos demasiado pequeños para imprimir. Úsalo con moderación para no perder detalle fino.</p>
-                <RangeControl label="Suavizado previo" value={settings.preSmooth} min={0} max={2} step={1} unit=" px" onChange={v => update('preSmooth', v)} />
+                <RangeControl label="Suavizado previo" value={Math.min(settings.preSmooth,maxPreSmooth(settings))} min={0} max={maxPreSmooth(settings)} step={1} unit=" px" onChange={v => update('preSmooth', v)} />
+                {whiteCutout && <p className="help-text">Afecta a todo el diseño. Para corregir pintitas sin suavizar el pelaje, usa el pincel de Eliminar fondo.</p>}
                 <p className="help-text">Suaviza el original antes del semitono para reducir ruido y variaciones de antialiasing.</p>
                 <RangeControl label="Contraer contorno (sin semitono)" value={settings.contourShrinkPx} min={0} max={4} step={1} unit=" px" disabled={settings.enabled} onChange={v => update('contourShrinkPx', v)} />
                 <p className="help-text">Come hacia dentro el contorno del diseño para quitar halos claros. Solo se aplica en «Sin semitono» y también limpia el borde de los huecos internos.</p>
@@ -1571,7 +1608,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
             }}>
             {!fileName && <div className="start-upload"><Upload size={36}/><h2>{readyForNewImage?'Listo para otro diseño':'Arrastra tu imagen aquí'}</h2><p>{readyForNewImage?'Carga una nueva imagen para continuar':'PNG, JPG, WebP o SVG'}</p><button ref={uploadButton} className="btn export" disabled={loading} onClick={()=>fileInput.current?.click()}>{loading?'Abriendo imagen…':readyForNewImage?'Cargar nueva imagen':'Abrir imagen'}</button>{error && <p className="error-text" role="alert">{error}</p>}</div>}
             <div className={`artboard ${brushPreviewEnabled ? 'brush-active' : ''} ${pickerPreviewEnabled ? 'color-picker-active' : ''}`}
-              tabIndex={keyboardBrushActive ? 0 : undefined} aria-label={keyboardBrushActive?(edgeRepairTool?'Lienzo para descontaminar el borde':'Lienzo de retoque de contorno'):undefined} aria-describedby={keyboardBrushActive?(edgeRepairTool?'edge-repair-help':'contour-brush-help'):undefined}
+              tabIndex={keyboardBrushActive ? 0 : undefined} aria-label={keyboardBrushActive?(activeWhiteBrush?'Lienzo de retoque de fondo blanco':edgeRepairTool?'Lienzo para descontaminar el borde':'Lienzo de retoque de contorno'):undefined} aria-describedby={keyboardBrushActive?(activeWhiteBrush?'white-retouch-help':edgeRepairTool?'edge-repair-help':'contour-brush-help'):undefined}
               onKeyDown={paintWithKeyboard} onFocus={event=>{if(keyboardBrushActive&&event.currentTarget.matches(':focus-visible'))positionBrushCursor(brushCursor.current,keyboardBrushPoint.current,event.currentTarget.getBoundingClientRect())}} onBlur={clearBrushCursor}
               hidden={!fileName} style={{ width: Math.max(1, visibleSize.width * previewScale), height: Math.max(1, visibleSize.height * previewScale), aspectRatio: `${visibleSize.width} / ${visibleSize.height}`, ...(previewBg !== 'checker' ? { backgroundImage: 'none', backgroundColor: previewBg } : {}) }}
               onPointerEnter={moveBrush} onPointerDown={startBrush} onPointerMove={moveBrush} onPointerLeave={clearBrushCursor}
@@ -1581,9 +1618,9 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
               <div className="result-layer" style={{ clipPath: view === 'split' ? `inset(0 0 0 ${split}%)` : 'none', visibility: view === 'original' ? 'hidden' : 'visible' }}>
                 <canvas ref={sourceCanvas} className="art-canvas" style={{...sourceInset,visibility: comparisonTarget === 'rescale' ? 'visible' : 'hidden'}} />
                 <canvas ref={resultCanvas} className="art-canvas" style={{visibility: comparisonTarget !== 'rescale' ? 'visible' : 'hidden'}} />
-                {(colorBrushTool||edgeRepairTool||activeContourBrush)&&<canvas ref={brushGuide} className="brush-guide" style={colorBrushTool||edgeRepairTool?sourceInset:undefined} aria-hidden="true"/>}
+                {(artworkBrush||activeContourBrush)&&<canvas ref={brushGuide} className="brush-guide" style={artworkBrush?sourceInset:undefined} aria-hidden="true"/>}
               </div>
-              {(brushPreviewEnabled||pickerPreviewEnabled) && <span ref={brushCursor} hidden className={`brush-cursor${activeContourBrush==='exclude'?' brush-cursor-erase':''}`} style={{width:pickerPreviewEnabled ? 18 : brushSize, height:pickerPreviewEnabled ? 18 : brushSize}} aria-hidden="true" />}
+              {(brushPreviewEnabled||pickerPreviewEnabled) && <span ref={brushCursor} hidden className={`brush-cursor${activeContourBrush==='exclude'||activeWhiteBrush==='erase-white'?' brush-cursor-erase':''}`} style={{width:pickerPreviewEnabled ? 18 : brushSize, height:pickerPreviewEnabled ? 18 : brushSize}} aria-hidden="true" />}
               {view === 'split' && <div className="comparison-labels" aria-hidden="true">
                 <span className="comparison-label-left">{comparisonTarget==='rescale'?(compareNeuralToLanczos?`Lanczos-3 · ${resizeInfo?.outputWidth.toLocaleString()} × ${resizeInfo?.outputHeight.toLocaleString()} px`:`Original · ${resizeInfo?.sourceWidth.toLocaleString()} × ${resizeInfo?.sourceHeight.toLocaleString()} px`):comparisonTarget==='background'?'Fondo eliminado':'Original'}</span>
                 <span className="comparison-label-right">{comparisonTarget==='rescale'?`${rescaleMethodLabel} · ${resizeInfo?.outputWidth.toLocaleString()} × ${resizeInfo?.outputHeight.toLocaleString()} px`:comparisonTarget==='background'?'Con trama':'Resultado final'}</span>

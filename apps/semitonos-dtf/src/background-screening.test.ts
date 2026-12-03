@@ -2,6 +2,9 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {halftone,type HalftoneSettings} from './halftone.ts'
 import {removeBackground} from './background-stage.ts'
+import {garmentPresets} from './garment-presets.ts'
+import {processImage} from './process-image.ts'
+import type {WhiteRetouchMode} from './white-retouch.ts'
 
 const settings:HalftoneSettings={separateBackground:true,screenBase:'white',lpi:25,angle:22.5,shape:'circle',size:100,contrast:100,brightness:100,whiteCutoff:245,preserveColor:true,invert:false,background:'custom',customBase:'white',tolerance:25,colorRange:{colors:['#eeeecc'],tolerance:0,softness:0},enabled:true,solidAlpha:false}
 function fixture(){const data=new Uint8ClampedArray(64*64*4);for(let y=0;y<64;y++)for(let x=0;x<64;x++)data.set(x<16?[238,238,204,255]:x<32?[255,255,255,255]:[110,70,35,255],(y*64+x)*4);return data}
@@ -31,4 +34,39 @@ test('background stage is identical for screening on/off and either substrate',(
   const expected=removeBackground(input,64,64,settings)
   for(const screenBase of ['black','white'] as const)for(const enabled of [false,true])assert.deepEqual(removeBackground(input,64,64,{...settings,screenBase,enabled} as typeof settings),expected)
   assert.deepEqual(halftone(input,64,64,{...settings,enabled:false}).data,expected)
+})
+
+test('white cutout keeps enclosed highlights and applies local repairs to its preview and DTF output',()=>{
+  const width=7, height=5
+  const white=[255,255,255,255], ink=[120,82,65,255], clear=[0,0,0,0]
+  const pixels=new Uint8ClampedArray(width*height*4)
+  for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+    const outside=x===0||x===width-1||y===0||y===height-1
+    pixels.set(x===5&&y===2?clear:outside||y===2&&(x===2||x===4)?white:ink,(y*width+x)*4)
+  }
+  const read=(data:Uint8ClampedArray,x:number,y:number)=>Array.from(data.slice((y*width+x)*4,(y*width+x)*4+4))
+  const tap=(x:number,y:number,mode:WhiteRetouchMode)=>{
+    const point={x:(x+.5)/width,y:(y+.5)/height}
+    return {from:point,to:point,radius:.49/width,mode}
+  }
+  const cutout={...garmentPresets.whiteCutout.values,separateBackground:true}
+  const connected=processImage(pixels,width,height,cutout).data
+  assert.deepEqual(read(connected,0,2),clear)
+  assert.deepEqual(read(connected,2,2),white)
+  const global={...cutout,whiteRemoval:'all' as const}
+  const retouch=[tap(2,2,'erase-white'),tap(2,2,'restore-white'),tap(3,2,'erase-white'),tap(5,2,'restore-white')]
+  const {data,background}=processImage(pixels,width,height,{...global,whiteRetouch:retouch},undefined,true)
+  for (const result of [data,background!]) {
+    assert.deepEqual(read(result,2,2),white)
+    assert.deepEqual(read(result,3,2),clear)
+    assert.deepEqual(read(result,4,2),clear)
+    assert.deepEqual(read(result,5,2),clear)
+    assert.deepEqual(read(result,0,2),clear)
+    assert.deepEqual(read(result,1,2),ink)
+  }
+  for(const other of [{...global,enabled:true},{...global,background:'black' as const}]) {
+    const before=processImage(pixels,width,height,{...other,preSmooth:2})
+    const after=processImage(pixels,width,height,{...other,preSmooth:5,whiteRetouch:retouch})
+    assert.deepEqual(after.data,before.data)
+  }
 })

@@ -25,6 +25,23 @@ test('zero-radius smoothing returns the original buffer', () => {
   assert.equal(smoothRgba(data,1,1,0),data)
 })
 
+test('smoothing matches the clamped box at the old and extended radii', () => {
+  const width=3,height=7
+  const data=new Uint8ClampedArray(width*height*4).map((_,i)=>(i*83+19)%256)
+  for (const radius of [1,2,5]) {
+    const expected=data.map((_,i)=>{
+      const x=Math.floor(i/4)%width,y=Math.floor(i/4/width),channel=i%4
+      let sum=0
+      for(let dy=-radius;dy<=radius;dy++) for(let dx=-radius;dx<=radius;dx++) {
+        const sx=Math.max(0,Math.min(width-1,x+dx)),sy=Math.max(0,Math.min(height-1,y+dy))
+        sum+=data[(sy*width+sx)*4+channel]
+      }
+      return Math.round(sum/(radius*2+1)**2)
+    })
+    assert.deepEqual(smoothRgba(data,width,height,radius),expected)
+  }
+})
+
 test('flattens only colors inside the selected tolerance and preserves alpha', () => {
   const data = new Uint8ClampedArray([250,250,250,90, 210,190,180,140])
   const out = flattenSelectedColor(data, '#ffffff', 12)
