@@ -22,7 +22,7 @@ import {isEdgeMaskStyle,type EdgeMaskStyle} from './edge-mask'
 import EdgeMaskPicker from './EdgeMaskPicker'
 import {appendContourStroke, contourPadding, defaultContourBand, maxContourWidth, validContourBand, type ContourBand, type ContourBrushMode} from './contour-band'
 import {normalizedArtwork, type EdgeRepairStroke} from './edge-decontamination'
-import {maxPreSmooth,maxWhiteCutoutPreSmooth} from './refine'
+import {maxPreSmooth} from './refine'
 import type {WhiteRetouchMode,WhiteRetouchStroke} from './white-retouch'
 import {isPreviewColor,type PreviewColor} from './preview-colors'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Crop, Download, Eraser, FolderOpen, Frame, Hand, Image as ImageIcon, Info, Layers3, Minus, Pipette, Plus, RotateCcw, Ruler, SlidersHorizontal, Sparkles, SwatchBook, Trash2, Upload, ZoomIn } from 'lucide-react'
@@ -159,7 +159,7 @@ function readSavedPresets(): SavedPreset[] {
       if (!p || typeof p.id !== 'string' || !p.id.startsWith('saved:') || typeof p.name !== 'string' || !p.name.trim() || !p.settings) return false
       const s = p.settings
       if(p.garment!==undefined&&!['dark','light'].includes(p.garment))return false
-      const ranges = {lpi:[12,65],angle:[0,90],size:[45,125],contrast:[50,180],brightness:[60,140],whiteCutoff:[170,255],tolerance:[0,100],featherMm:[0,30],trimMm:[0,15],cornerRadiusMm:[0,50],edgeMaskSizeMm:[0.5,20],sharpness:[0,100],gamma:[.5,2],temperature:[-100,100],tint:[-100,100],autoColorStrength:[0,100],autoToneStrength:[0,100],autoContrastStrength:[0,100],preSmooth:[0,maxWhiteCutoutPreSmooth],particleMinSize:[0,12],minDotSize:[0,2],contourShrinkPx:[0,4],protectSolidTolerance:[0,100],flattenColorTolerance:[0,100]}
+      const ranges = {lpi:[12,65],angle:[0,90],size:[45,125],contrast:[50,180],brightness:[60,140],whiteCutoff:[170,255],tolerance:[0,100],featherMm:[0,30],trimMm:[0,15],cornerRadiusMm:[0,50],edgeMaskSizeMm:[0.5,20],sharpness:[0,100],gamma:[.5,2],temperature:[-100,100],tint:[-100,100],autoColorStrength:[0,100],autoToneStrength:[0,100],autoContrastStrength:[0,100],preSmooth:[0,maxPreSmooth],particleMinSize:[0,12],minDotSize:[0,2],contourShrinkPx:[0,4],protectSolidTolerance:[0,100],flattenColorTolerance:[0,100]}
       return Object.entries(ranges).every(([key,[min,max]]) => Number.isFinite(s[key]) && s[key] >= min && s[key] <= max)
         && ['circle','square','line'].includes(s.shape) && ['black','white','none','custom'].includes(s.background)
         && (s.colorRange===undefined||validColorRange(s.colorRange))
@@ -1466,7 +1466,7 @@ function App({onNewProject,initialProject,resetting=false}:{onNewProject:()=>voi
                 <p className="help-text">Elimina islas de tinta conectadas menores al tamaño indicado. 0 px desactiva la limpieza.</p>
                 <RangeControl label="Tamaño mínimo de punto" value={settings.minDotSize} min={0} max={2} step={0.1} unit=" px" onChange={v => update('minDotSize', v)} />
                 <p className="help-text">Descarta puntos demasiado pequeños para imprimir. Úsalo con moderación para no perder detalle fino.</p>
-                <RangeControl label="Suavizado previo" value={Math.min(settings.preSmooth,maxPreSmooth(settings))} min={0} max={maxPreSmooth(settings)} step={1} unit=" px" onChange={v => update('preSmooth', v)} />
+                <RangeControl label="Suavizado previo" value={settings.preSmooth} min={0} max={maxPreSmooth} step={1} unit=" px" onChange={v => update('preSmooth', v)} />
                 {whiteCutout && <p className="help-text">Afecta a todo el diseño. Para corregir pintitas sin suavizar el pelaje, usa el pincel de Eliminar fondo.</p>}
                 <p className="help-text">Suaviza el original antes del semitono para reducir ruido y variaciones de antialiasing.</p>
                 <RangeControl label="Contraer contorno (sin semitono)" value={settings.contourShrinkPx} min={0} max={4} step={1} unit=" px" disabled={settings.enabled} onChange={v => update('contourShrinkPx', v)} />

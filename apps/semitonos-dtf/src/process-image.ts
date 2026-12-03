@@ -1,7 +1,7 @@
 import {halftone} from './halftone.ts'
 import {autoAdjust} from './auto-adjust.ts'
 import {removeBackground} from './background-stage.ts'
-import {applyColorCorrection,flattenSelectedColor,maxPreSmooth,smoothRgba,removeTinyDots,removeSmallParticles,restoreProtectedPixels,shrinkAlphaMask} from './refine.ts'
+import {applyColorCorrection,flattenSelectedColor,smoothRgba,removeTinyDots,removeSmallParticles,restoreProtectedPixels,shrinkAlphaMask} from './refine.ts'
 import {applyEdgeMask} from './edge-mask.ts'
 import {applyContourBand, padRgba} from './contour-band.ts'
 import {decontaminateEdges} from './edge-decontamination.ts'
@@ -15,7 +15,7 @@ export function processImage(resized:Uint8ClampedArray,width:number,height:numbe
   const flattened=settings.flattenColor?flattenSelectedColor(corrected,settings.flattenColorValue,settings.flattenColorTolerance):corrected
   const repaired=decontaminateEdges(flattened,width,height,settings.edgeRepair,artwork)
   const whiteCutout=settings.enabled===false&&settings.background==='white'
-  const radius=Math.min(settings.preSmooth??0,maxPreSmooth(settings))
+  const radius=settings.preSmooth??0
   const softened=smoothRgba(repaired,width,height,radius)
   const backgroundSource=repaired!==flattened && settings.background!=='none'
     ? smoothRgba(flattened,width,height,radius) : softened

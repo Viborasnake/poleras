@@ -109,4 +109,9 @@ test('reopening designs restores their own adjustments, preset and editor previe
   assert.equal(restoredLegacy.garment, 'light')
   assert.equal(restoredLegacy.previewColor, 'white')
   assert.equal(restoredLegacy.preset, 'custom')
+
+  const olderCutout = {...light, settings:{...light.settings, ...garmentPresets.whiteCutout.values, preSmooth:5}}
+  const restoredCutout = restoreEditorAdjustments(olderCutout, defaults, [])
+  assert.equal(restoredCutout.settings.preSmooth, 2)
+  assert.equal(olderCutout.settings.preSmooth, 5)
 })

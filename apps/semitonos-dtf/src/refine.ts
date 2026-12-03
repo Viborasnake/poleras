@@ -1,11 +1,8 @@
-/** Small, deterministic cleanup passes used after screening. */
-export const maxWhiteCutoutPreSmooth = 5
-export function maxPreSmooth(settings: {enabled: boolean; background: string}) {
-  return !settings.enabled && settings.background === 'white' ? maxWhiteCutoutPreSmooth : 2
-}
+export const maxPreSmooth = 2
 
+/** A clamped box blur applied before background removal and screening. */
 export function smoothRgba(data: Uint8ClampedArray, width: number, height: number, radius: number) {
-  const r = Math.max(0, Math.min(maxWhiteCutoutPreSmooth, Math.round(radius)))
+  const r = Math.max(0, Math.min(maxPreSmooth, Math.round(radius)))
   if (!r) return data
   const out = new Uint8ClampedArray(data.length)
   const area = (r * 2 + 1) ** 2

@@ -2,6 +2,7 @@ import type {Settings} from './App'
 import type {CropRect} from './crop'
 import type {PreviewColor} from './preview-colors'
 import {presetsFor, type GarmentTone} from './garment-presets.ts'
+import {maxPreSmooth} from './refine.ts'
 
 export type EditorDocument = {
   version: 1
@@ -18,6 +19,7 @@ export type GangSource={id:number;blob:Blob;widthCm:number;name:string;document:
 
 export function restoreEditorAdjustments(document:EditorDocument, defaults:Settings, savedPresets:readonly {id:string}[]) {
   const settings = {...defaults, ...structuredClone(document.settings)}
+  settings.preSmooth = Math.min(settings.preSmooth, maxPreSmooth)
   const garment = document.garment ??
     (settings.background === 'white' || settings.customBase === 'white' || settings.screenBase === 'white' ? 'light' : 'dark')
   const mode = settings.enabled ? 'halftone' : 'continuous'

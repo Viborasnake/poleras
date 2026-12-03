@@ -14,3 +14,8 @@ test('invalid supplied values remain invalid for validation to reject',()=>{
  assert.equal(migratePresetSettings({cornerRadiusMm:-3},{cornerRadiusMm:0}).cornerRadiusMm,-3)
  assert.equal(migratePresetSettings({autoTone:null},{autoTone:false}).autoTone,null)
 })
+test('migrates presets saved with up to 5 px of smoothing',()=>{
+ assert.equal(migratePresetSettings({preSmooth:5},{}).preSmooth,2)
+ assert.equal(migratePresetSettings({preSmooth:0},{}).preSmooth,0)
+ assert.equal(migratePresetSettings({preSmooth:6},{}).preSmooth,6)
+})
