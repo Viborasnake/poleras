@@ -1,7 +1,7 @@
-import {useLayoutEffect, useRef, type ReactNode} from 'react'
+import {useLayoutEffect, useRef, type ComponentPropsWithoutRef, type ReactNode} from 'react'
 import {X} from 'lucide-react'
 
-type Props = {
+type Props = Pick<ComponentPropsWithoutRef<'dialog'>, 'onPointerMove'|'onPointerUp'|'onPointerCancel'|'onLostPointerCapture'> & {
   id: string
   className: string
   title: string
@@ -11,7 +11,7 @@ type Props = {
   actions: ReactNode
 }
 
-export default function EditorDialog({id, className, title, description, onCancel, children, actions}: Props) {
+export default function EditorDialog({id, className, title, description, onCancel, children, actions, ...pointerHandlers}: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -26,6 +26,7 @@ export default function EditorDialog({id, className, title, description, onCance
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-description`}
       onCancel={event => {event.preventDefault(); onCancel()}}
+      {...pointerHandlers}
     >
       <header className="editor-dialog-header">
         <div>
