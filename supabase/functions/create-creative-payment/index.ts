@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
 import { bankTransferDeadline } from '../_shared/bank-transfer.js'
+import { loadTransferAccount } from '../_shared/transfer-account.js'
 
 const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...headers, 'Content-Type': 'application/json' } })
@@ -24,25 +25,18 @@ Deno.serve(async request => {
   if (!['quoted', 'awaiting_deposit'].includes(order.status) || !Number.isSafeInteger(order.quoted_total_clp) || order.quoted_total_clp <= 0 || order.total_clp !== order.quoted_total_clp) return json({ error: 'La cotización ya no está disponible para pago.' }, 409)
   const email = String(order.shipping_address?.customer?.email || identity.user.email || '')
   if (!email.includes('@')) return json({ error: 'Falta un correo de contacto válido.' }, 422)
-  const bankTransfer = {
-    holder: String(Deno.env.get('BANK_TRANSFER_HOLDER') || '').trim(),
-    bank: String(Deno.env.get('BANK_TRANSFER_BANK') || '').trim(),
-    account_type: String(Deno.env.get('BANK_TRANSFER_ACCOUNT_TYPE') || '').trim(),
-    account_number: String(Deno.env.get('BANK_TRANSFER_ACCOUNT_NUMBER') || '').trim(),
-    rut: String(Deno.env.get('BANK_TRANSFER_RUT') || '').trim(),
-    email: String(Deno.env.get('BANK_TRANSFER_EMAIL') || '').trim(),
-  }
   const { data: existingPayments, error: paymentLookupError } = await admin.from('payments').select('id,provider,status,amount_clp,provider_preference_id,created_at').eq('order_id',order.id)
   if (paymentLookupError) return json({ error: 'No pudimos comprobar los pagos anteriores.' }, 503)
   if (existingPayments?.some((item:any)=>item.status === 'approved')) return json({ error: 'Esta cotización ya está pagada.' }, 409)
   if (paymentMethod === 'transfer') {
-    if (!bankTransfer.holder || !bankTransfer.bank || !bankTransfer.account_number || !bankTransfer.rut) return json({ error: 'La transferencia bancaria aún no está configurada.' }, 503)
     if (existingPayments?.some((item:any)=>item.provider === 'mercado_pago' && item.status === 'pending')) return json({ error: 'Ya existe un pago pendiente en Mercado Pago. Contáctanos para cambiar el medio de pago.' }, 409)
     const previous = existingPayments?.find((item:any)=>item.provider === 'transferencia_bancaria' && item.status === 'pending')
     if (previous && previous.amount_clp !== order.total_clp) return json({ error: 'La cotización cambió. Actualiza Mis pedidos antes de pagar.' }, 409)
     if (previous && order.payment_instructions?.transfer && order.payment_instructions.transfer_due_at) {
       return json({ orderId: order.id, totalClp: order.total_clp, paymentMethod, paymentInstructions: order.payment_instructions })
     }
+    const bankTransfer = order.payment_instructions?.transfer ?? await loadTransferAccount(admin)
+    if (!bankTransfer) return json({ error: 'La transferencia bancaria no está disponible.' }, 503)
     let issuedAt = previous?.created_at
     if (!previous) {
       const { data: payment, error: insertError } = await admin.from('payments').insert({order_id:order.id,provider:'transferencia_bancaria',provider_reference:`DROSKA-TRANSFER-${order.id}`,kind:'full',status:'pending',amount_clp:order.total_clp}).select('created_at').single()

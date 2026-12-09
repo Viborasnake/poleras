@@ -4,6 +4,7 @@ import {designProductArtworks,modelProductSlug} from '../_shared/catalog-product
 import {bodyCommerceReady,normalizeVariantRows,resolveExactVariant,variantPriceForPurchase} from '../_shared/variant-selection.js'
 import {catalogPrintRates,catalogSurchargeOverrides,catalogReviewFee,catalogDesignForVariantSelection,catalogDesignRequiresCustomerImage,isCatalogPrintIncluded,isCatalogPhotoPurchase,isUnmodifiedCatalogItem} from '../_shared/catalog-personalization.js'
 import { bankTransferDeadline } from '../_shared/bank-transfer.js'
+import { loadTransferAccount } from '../_shared/transfer-account.js'
 import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
 import { sendAdminOrderNotice, sendOrderEmail } from '../_shared/order-email.ts'
 import { headPrivateDesign } from '../_shared/private-design-r2.ts'
@@ -16,14 +17,6 @@ const allowedSizeForModel = (_model: string, size: unknown) => typeof size === '
 const sides = new Set(['front', 'back', 'both'])
 const hex = /^#[0-9a-f]{6}$/i
 const normalize = (value: unknown) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const transferInstructions = () => ({
-  holder: String(Deno.env.get('BANK_TRANSFER_HOLDER') || '').trim(),
-  bank: String(Deno.env.get('BANK_TRANSFER_BANK') || '').trim(),
-  account_type: String(Deno.env.get('BANK_TRANSFER_ACCOUNT_TYPE') || '').trim(),
-  account_number: String(Deno.env.get('BANK_TRANSFER_ACCOUNT_NUMBER') || '').trim(),
-  rut: String(Deno.env.get('BANK_TRANSFER_RUT') || '').trim(),
-  email: String(Deno.env.get('BANK_TRANSFER_EMAIL') || '').trim(),
-})
 const shippingFor = (fulfillment: string, region: string, quantity: number) => {
   if (fulfillment === 'pickup') return 0
   const place = normalize(region)
@@ -41,13 +34,9 @@ Deno.serve(async request => {
   const admin = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } })
   const { data: userData, error: userError } = await admin.auth.getUser(token)
   if (userError || !userData.user) return json({ error: 'La sesión no es válida.' }, 401)
-  const bankTransfer = transferInstructions()
-  const bankTransferAvailable = Boolean(bankTransfer.holder && bankTransfer.bank && bankTransfer.account_number && bankTransfer.rut)
-  if (request.method === 'GET') return json({ bankTransferAvailable })
+  if (request.method === 'GET') return json({ bankTransferAvailable: Boolean(await loadTransferAccount(admin)) })
   const body = await request.json().catch(() => null) as any, paymentMethod = body?.paymentMethod === 'transfer' ? 'transfer' : body?.paymentMethod === 'draft' ? 'draft' : 'mercado_pago'
   if (paymentMethod === 'mercado_pago' && (!mpToken || !siteUrl)) return json({ error: 'La integración de Mercado Pago no está configurada.' }, 500)
-  const transfer = paymentMethod === 'transfer' ? bankTransfer : null
-  if (paymentMethod === 'transfer' && !bankTransferAvailable) return json({ error: 'La transferencia bancaria aún no está configurada. Elige Mercado Pago o inténtalo más tarde.' }, 503)
   const items = Array.isArray(body?.items) ? body.items : [], customer = body?.customer || {}, fulfillment = body?.fulfillment === 'pickup' ? 'pickup' : 'delivery'
   if (!items.length || items.length > 20 || !customer.firstName || !customer.lastName || !String(customer.email).includes('@') || !customer.phone) return json({ error: 'Faltan datos de contacto o productos.' }, 400)
   if (!bodyCommerceReady && items.some((item: any) => item.modelCode === 'body')) return json({ error: 'Los Bodys aún no están disponibles para compra.' }, 409)
@@ -166,7 +155,7 @@ Deno.serve(async request => {
   const total = subtotal + shipping - discount, now = new Date().toISOString(), address = { fulfillment, customer: { first_name: String(customer.firstName).trim(), last_name: String(customer.lastName).trim(), email: String(customer.email).trim(), phone: String(customer.phone).trim() }, ...(fulfillment === 'delivery' ? { region: String(body.shippingAddress.region).trim(), commune: String(body.shippingAddress.commune).trim(), address: String(body.shippingAddress.address).trim(), address_extra: String(body.shippingAddress.addressExtra || '').trim(), delivery_notes: String(body.shippingAddress.notes || '').trim() } : {}) }
   const draftOrderId = Number.isSafeInteger(Number(body?.draftOrderId)) ? Number(body.draftOrderId) : null
   let order: any = null
-  const paymentInstructions = transfer ? { transfer, transfer_due_at: bankTransferDeadline(now, null) } : null
+  let draftUpdatedAt: string | undefined
   const petDetails = requestReferences.length ? { request_details: requestDetails.join('\n\n'), request_references: requestReferences } : {}
   const priceSnapshot = { provider: paymentMethod === 'transfer' ? 'bank_transfer' : paymentMethod === 'draft' ? 'checkout_draft' : 'mercado_pago', purchase_type: purchaseType, flow_type: flowType, flow_types: flowTypes, quality_review_fee_clp: qualityReviewFee, surcharges_by_design: catalogSurchargeOverrides(designs.values()), shipping_calculated: true, shipping_quote_clp: shipping, coupon_code: coupon?.code || null }
   const orderEmailDetails = { items: prepared, subtotal_clp: subtotal, shipping_clp: shipping, discount_clp: discount, coupon_code: coupon?.code || undefined, total_clp: total, shipping_address: address, price_snapshot: priceSnapshot }
@@ -192,7 +181,13 @@ Deno.serve(async request => {
       if (!prior) return json({ error: 'El medio de pago se está preparando. Intenta nuevamente en unos segundos.' }, 409)
       if (!['rejected', 'cancelled'].includes(prior.status)) return json({ error: 'Revisa el estado de este pago en Mis pedidos antes de continuar.' }, 409)
     }
-    const { data: updated, error: updateError } = await admin.from('orders').update({ status: paymentMethod === 'draft' ? 'draft' : 'submitted', coupon_code: coupon?.code || null, subtotal_clp: subtotal, shipping_clp: shipping, discount_clp: discount, total_clp: total, price_snapshot: priceSnapshot, shipping_address: address, payment_instructions: paymentInstructions, request_details: null, request_references: [], ...petDetails, submitted_at: paymentMethod === 'draft' ? null : now, updated_at: now }).eq('id', draftOrderId).eq('updated_at', existing.updated_at).select('id,total_clp').single()
+    draftUpdatedAt = existing.updated_at
+  }
+  const transfer = paymentMethod === 'transfer' ? await loadTransferAccount(admin) : null
+  if (paymentMethod === 'transfer' && !transfer) return json({ error: 'La transferencia bancaria no está disponible. Elige Mercado Pago o inténtalo más tarde.' }, 503)
+  const paymentInstructions = transfer ? { transfer, transfer_due_at: bankTransferDeadline(now, null) } : null
+  if (draftOrderId) {
+    const { data: updated, error: updateError } = await admin.from('orders').update({ status: paymentMethod === 'draft' ? 'draft' : 'submitted', coupon_code: coupon?.code || null, subtotal_clp: subtotal, shipping_clp: shipping, discount_clp: discount, total_clp: total, price_snapshot: priceSnapshot, shipping_address: address, payment_instructions: paymentInstructions, request_details: null, request_references: [], ...petDetails, submitted_at: paymentMethod === 'draft' ? null : now, updated_at: now }).eq('id', draftOrderId).eq('updated_at', draftUpdatedAt).select('id,total_clp').single()
     if (updateError || !updated) return json({ error: 'No pudimos actualizar el pedido.' }, 503)
     order = updated
   } else {

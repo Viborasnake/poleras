@@ -10,6 +10,7 @@ import * as variants from '../supabase/functions/_shared/variant-selection.js';
 import * as printing from '../supabase/functions/_shared/print-configuration.js';
 import { printPrice } from '../supabase/functions/_shared/print-pricing.js';
 import { bankTransferDeadline } from '../supabase/functions/_shared/bank-transfer.js';
+import { loadTransferAccount } from '../supabase/functions/_shared/transfer-account.js';
 
 const source = await readFile(new URL('../supabase/functions/create-payment-preference/index.ts', import.meta.url), 'utf8');
 const { code } = await transform(source.replace(/^import .*\n/gm, ''), { loader: 'ts' });
@@ -27,13 +28,17 @@ function checkoutFixture({ fee = 2990, designFee = null, subject = 'pets', files
     product_variants: [{ id: 1, sku: 'B-M', size: 'M', color_name: 'Blanco', color_hex: '#ffffff', price_clp: 15990, personalization_base_price_clp: 13990, active: true, product_models: { code: 'basic', name: 'Básica', active: true } }],
     catalog_designs: [{ id: 2, slug: 'la-playera', name: 'La Playera', active: true, accepts_customer_image: true, customer_photo_subject: subject, quality_review_fee_clp: designFee, product_artworks: { poleras: 'playera.webp' } }],
     storefront_settings: [{ id: true, quality_review_fee_clp: fee }],
+    admin_transfer_accounts: [
+      { active: true, is_default: true, holder: 'Taller', bank: 'Banco de pruebas', account_type: 'Vista', account_number: '000123', rut: '11.111.111-1', email: '' },
+      { active: true, is_default: false, holder: 'Taller', bank: 'Segundo banco', account_type: 'Corriente', account_number: '000456', rut: '11.111.111-1', email: '' },
+    ],
   };
   const client = {
     auth: { getUser: async () => ({ data: { user: { id: userId } } }) },
     from(table) {
       const filters = [];
       let operation = 'select';
-      let values;
+      let values, transferFields;
       const selectRows = () => rows[table].filter(row => filters.every(([key, valid]) => valid(key.split('.').reduce((value, field) => value?.[field], row))));
       const run = () => {
         if (operation === 'insert') {
@@ -44,10 +49,10 @@ function checkoutFixture({ fee = 2990, designFee = null, subject = 'pets', files
         const matches = selectRows();
         if (operation === 'update') matches.forEach(row => Object.assign(row, values));
         if (operation === 'delete') rows[table] = rows[table].filter(row => !matches.includes(row));
-        return matches;
+        return transferFields ? matches.map(row => Object.fromEntries(transferFields.map(field => [field, row[field]]))) : matches;
       };
       return {
-        select() { return this; },
+        select(columns) { if (table === 'admin_transfer_accounts') transferFields = columns.split(','); return this; },
         eq(key, value) { filters.push([key, current => current === value]); return this; },
         neq(key, value) { filters.push([key, current => current !== value]); return this; },
         in(key, options) { filters.push([key, current => options.includes(current)]); return this; },
@@ -64,8 +69,8 @@ function checkoutFixture({ fee = 2990, designFee = null, subject = 'pets', files
   const sentEmails = [];
   let handler;
   vm.runInNewContext(code, {
-    ...catalog, ...products, ...composition, ...variants, ...printing, printPrice, bankTransferDeadline,
-    Deno: { serve: callback => { handler = callback; }, env: { get: key => ({ SUPABASE_URL: 'https://db.example.test', SUPABASE_SECRET_KEY: 'test', MERCADOPAGO_ACCESS_TOKEN: 'test', SITE_URL: 'https://shop.example.test', BANK_TRANSFER_HOLDER: 'Taller', BANK_TRANSFER_BANK: 'Banco de pruebas', BANK_TRANSFER_ACCOUNT_NUMBER: '123', BANK_TRANSFER_RUT: '11.111.111-1' })[key] } },
+    ...catalog, ...products, ...composition, ...variants, ...printing, printPrice, bankTransferDeadline, loadTransferAccount,
+    Deno: { serve: callback => { handler = callback; }, env: { get: key => ({ SUPABASE_URL: 'https://db.example.test', SUPABASE_SECRET_KEY: 'test', MERCADOPAGO_ACCESS_TOKEN: 'test', SITE_URL: 'https://shop.example.test' })[key] } },
     createClient: () => client,
     headPrivateDesign: async path => files.includes(path) ? { size: 2000 } : null,
     sendAdminOrderNotice: async () => {},
@@ -115,6 +120,9 @@ test('transferencia conserva el costo y el plazo de 60 minutos desde el primer i
   const transfer = await fixture.pay('transfer', orderId);
   assert.equal(transfer.status, 201);
   const first = await transfer.json();
+  assert.equal(first.paymentInstructions.transfer.account_number, '000123');
+  fixture.rows.admin_transfer_accounts[0].is_default = false;
+  fixture.rows.admin_transfer_accounts[1].is_default = true;
   const second = await (await fixture.pay('transfer', orderId)).json();
   assert.equal(first.totalClp, 18980);
   assert.equal(Date.parse(first.paymentInstructions.transfer_due_at) - Date.parse(fixture.rows.orders[0].submitted_at), 60 * 60_000);
@@ -122,6 +130,9 @@ test('transferencia conserva el costo y el plazo de 60 minutos desde el primer i
   assert.equal(fixture.sentEmails[0].payment_instructions.transfer_due_at, first.paymentInstructions.transfer_due_at);
   assert.equal(fixture.rows.payments.length, 1);
   assert.equal(fixture.providerRequests.length, 0);
+  const newTransfer = await fixture.pay('transfer');
+  assert.equal(newTransfer.status, 201);
+  assert.equal((await newTransfer.json()).paymentInstructions.transfer.account_number, '000456');
 });
 
 test('una compra de mascota exige fotos privadas válidas y distintas', async () => {

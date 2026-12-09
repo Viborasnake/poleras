@@ -1,3 +1,4 @@
+import {transferForManualOrder} from './admin-transfer-accounts.js';
 import {mountAdminFormDisclosure,adminStepSnapshot,adminFieldSummary} from './admin-form-disclosure.js';
 const nodeFor=(form,name)=>form.elements.namedItem(name).closest('label');
 export function mountCouponDisclosure(form){
@@ -15,14 +16,22 @@ export function mountCouponDisclosure(form){
 export function mountPaymentInstructionsDisclosure(form){
  const transfer=form.elements.payment_transfer_enabled,link=form.elements.payment_mercado_pago_enabled,url=form.elements.mercado_pago_url;
  const bank=form.querySelector('.admin-payment-fields'),urlLabel=url.closest('label'),source=[...form.querySelectorAll(':scope > fieldset')],hidden=source.map(node=>node.hidden),abort=new AbortController(),signal=abort.signal;
- const fields=[...bank.querySelectorAll('input')],disabled=fields.map(field=>field.disabled),urlDisabled=url.disabled,urlRequired=url.required;
- const update=()=>{bank.hidden=!transfer.checked;fields.forEach(field=>field.disabled=!transfer.checked);urlLabel.hidden=!link.checked;url.disabled=!link.checked;url.required=link.checked};
+ const account=form.elements.transfer_account_id,grid=bank.querySelector('.admin-form-grid');
+ const fields=[...grid.querySelectorAll('input')],disabled=fields.map(field=>field.disabled),urlDisabled=url.disabled,urlRequired=url.required;
+ let controller;
+ const update=()=>{
+  const manual=transfer.checked&&account.value==='manual';
+  bank.hidden=!transfer.checked;account.disabled=!transfer.checked;grid.hidden=!manual;
+  fields.forEach(field=>{field.disabled=!manual});
+  urlLabel.hidden=!link.checked;url.disabled=!link.checked;url.required=link.checked;
+  controller?.refresh();
+ };
  form.addEventListener('change',update,{capture:true,signal});update();
- const controller=mountAdminFormDisclosure(form,'payment-instructions',{specs:[
+ controller=mountAdminFormDisclosure(form,'payment-instructions',{specs:[
   {id:'methods',title:'Medios de pago',nodes:[transfer.closest('label'),link.closest('label')],valid:()=>transfer.checked||link.checked,error:'Incluye transferencia o un enlace de pago.'},
-  {id:'transfer',title:'Datos de transferencia',nodes:[bank],single:()=>!transfer.checked,singleLabel:'No aplica',value:()=>JSON.stringify([transfer.checked,adminStepSnapshot(bank)]),summary:()=>transfer.checked?adminFieldSummary(bank):'Transferencia no incluida'},
+  {id:'transfer',title:'Datos de transferencia',nodes:[bank],valid:()=>!transfer.checked||Boolean(transferForManualOrder(form)),error:'Selecciona una cuenta o ingresa sus datos.',single:()=>!transfer.checked,singleLabel:'No aplica',value:()=>JSON.stringify([transfer.checked,adminStepSnapshot(bank)]),summary:()=>transfer.checked?adminFieldSummary(bank):'Transferencia no incluida'},
   {id:'link',title:'Enlace de pago',nodes:[urlLabel],single:()=>!link.checked,singleLabel:'No aplica',value:()=>JSON.stringify([link.checked,url.value]),summary:()=>link.checked?url.value:'Enlace no incluido'},
- ],onDestroy:()=>{abort.abort();source.forEach((node,index)=>node.hidden=hidden[index]);fields.forEach((field,index)=>field.disabled=disabled[index]);bank.hidden=false;urlLabel.hidden=false;url.disabled=urlDisabled;url.required=urlRequired}});
+ ],onDestroy:()=>{abort.abort();source.forEach((node,index)=>node.hidden=hidden[index]);fields.forEach((field,index)=>field.disabled=disabled[index]);bank.hidden=false;account.disabled=false;grid.hidden=false;urlLabel.hidden=false;url.disabled=urlDisabled;url.required=urlRequired}});
  source.forEach(node=>node.hidden=true);return controller;
 }
 export function mountStoreSettingsDisclosure(form){
