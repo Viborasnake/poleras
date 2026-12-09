@@ -71,10 +71,11 @@ export async function fetchStoreSettings(client,{signal}={}){
   return normalizeStoreSettings(data);
 }
 
-export async function saveStoreSettings(client,value){
+export async function saveStoreSettings(client,value,{fields}={}){
   const settings=normalizeStoreSettings(value),message=validateStoreSettings(settings);
   if(message)throw new Error(message);
-  const {data,error}=await client.from('storefront_settings').update({...settings,updated_at:new Date().toISOString()}).eq('id',true).select(storeSettingsColumns).single();
+  const changes=fields?Object.fromEntries(fields.map(name=>[name,settings[name]])):settings;
+  const {data,error}=await client.from('storefront_settings').update({...changes,updated_at:new Date().toISOString()}).eq('id',true).select(storeSettingsColumns).single();
   if(error)throw error;
   return normalizeStoreSettings(data);
 }

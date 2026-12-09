@@ -1,0 +1,532 @@
+.admin-main:has(.admin-config-layout) {
+  max-width: 1200px;
+}
+
+.admin-config-layout {
+  display: grid;
+  grid-template-columns: minmax(172px, 210px) minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 36px);
+  align-items: start;
+}
+
+.admin-config-layout [hidden],
+.admin-settings-form [hidden] {
+  display: none !important;
+}
+
+.admin-config-nav {
+  position: sticky;
+  top: 24px;
+  display: grid;
+  gap: 6px;
+}
+
+.admin-config-nav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text-primary);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.admin-config-nav a > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-config-nav svg {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.admin-config-nav a:hover {
+  background: var(--ds-surface-subtle);
+}
+
+.admin-config-nav a[aria-current] {
+  border-color: var(--ds-brand-primary);
+  background: var(--ds-color-lime);
+  color: var(--ds-brand-primary);
+}
+
+.admin-config-content {
+  --settings-padding: clamp(16px, 3vw, 28px);
+  min-width: 0;
+}
+
+.admin-config-panel,
+.admin-email-preview-panel {
+  padding: 0;
+}
+
+.admin-email-preview-panel {
+  margin-top: 16px;
+}
+
+.admin-config-heading {
+  display: grid;
+  gap: 6px;
+  padding: 22px var(--settings-padding);
+}
+
+.admin-config-heading--action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.admin-config-heading :is(h2, h3),
+.admin-config-body h3 {
+  margin: 0;
+  font: 700 24px/1.2 var(--ds-font-display);
+}
+
+.admin-config-heading h3,
+.admin-config-body h3 {
+  font-size: 18px;
+}
+
+.admin-config-heading p,
+.admin-config-body > p,
+.admin-config-fields p,
+.admin-theme-preference p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.admin-config-heading--action p {
+  margin-top: 4px;
+}
+
+.admin-config-body,
+.admin-theme-options {
+  display: grid;
+  gap: 12px;
+  padding: 18px var(--settings-padding) 22px;
+  border-top: 1px solid var(--ds-border-subtle);
+  justify-items: start;
+}
+
+.admin-config-body > .admin-settings-form {
+  width: 100%;
+}
+
+.admin-config-body > .admin-secondary,
+.admin-config-heading--action .admin-secondary {
+  min-height: 44px;
+}
+
+.admin-settings-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-config-row {
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+.admin-config-row summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px var(--settings-padding);
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-config-row summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-config-row summary:hover,
+.admin-config-row[open] > summary {
+  background: var(--ds-surface-subtle);
+}
+
+.admin-config-row summary:focus-visible {
+  outline: 3px solid var(--ds-focus-ring);
+  outline-offset: -4px;
+}
+
+.admin-config-row-label {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-config-row-label strong {
+  font-size: 16px;
+}
+
+.admin-config-row-label [data-setting-value] {
+  font-size: 14px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.admin-config-chevron {
+  width: 9px;
+  height: 9px;
+  margin-inline: auto 4px;
+  flex: 0 0 9px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+}
+
+.admin-config-row[open] > summary .admin-config-chevron {
+  transform: rotate(225deg) translateY(-2px);
+}
+
+.admin-config-draft {
+  padding: 3px 8px;
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-color-lime);
+  color: var(--ds-brand-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-config-fields {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.admin-config-row > .admin-config-fields {
+  padding: 16px var(--settings-padding) 20px;
+}
+
+.admin-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-config-fields label {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.admin-config-fields label:has(input:not([type="radio"], [type="checkbox"])) {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-config-fields label small {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.admin-config-fields :is(input[type="tel"], input[type="email"], input[type="text"]) {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--ds-border-control);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-raised);
+  color: var(--ds-text-primary);
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.admin-config-fields :is(input[type="tel"], input[type="email"], input[type="text"]):disabled {
+  background: var(--ds-surface-disabled);
+  color: var(--ds-text-disabled);
+}
+
+.admin-settings-check,
+.admin-config-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.admin-settings-check input,
+.admin-config-choice input,
+.admin-theme-setting input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin: 0;
+  accent-color: var(--ds-brand-primary);
+}
+
+.admin-config-choices:not(.admin-settings-grid) {
+  display: grid;
+  gap: 8px;
+}
+
+.admin-config-choices legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.admin-config-choice {
+  align-items: flex-start;
+  padding: 10px;
+  border: 1px solid var(--ds-border-control);
+  border-radius: var(--ds-radius-control);
+}
+
+.admin-config-choice:has(input:checked) {
+  border-color: var(--ds-brand-primary);
+  background: var(--ds-color-lime);
+  color: var(--ds-brand-primary);
+}
+
+.admin-config-choice input {
+  margin-top: 2px;
+}
+
+.admin-config-choice > span {
+  display: grid;
+  gap: 2px;
+}
+
+.admin-config-fields a,
+.admin-config-related a {
+  color: var(--ds-color-link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.admin-hero-mockup-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-hero-mockup-option {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--ds-border-control);
+  border-radius: var(--ds-radius-control);
+  cursor: pointer;
+}
+
+.admin-hero-mockup-option input {
+  position: absolute;
+  opacity: 0;
+}
+
+.admin-hero-mockup-option img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  background: var(--ds-surface-subtle);
+}
+
+.admin-hero-mockup-option > span {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+
+.admin-hero-mockup-option > b {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  display: none;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border: 1px solid var(--ds-brand-primary);
+  border-radius: 50%;
+  background: var(--ds-color-lime);
+  color: var(--ds-brand-primary);
+}
+
+.admin-hero-mockup-option:has(input:checked) {
+  outline: 2px solid var(--ds-border-control);
+}
+
+.admin-hero-mockup-option:has(input:checked) > b {
+  display: grid;
+}
+
+.admin-hero-mockup-option:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.admin-hero-mockup-option:focus-within {
+  outline: 3px solid var(--ds-focus-ring);
+  outline-offset: 2px;
+}
+
+.admin-announcement-preview {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.admin-announcement-preview > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  min-height: 42px;
+  padding: 10px;
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-color-lime);
+  color: var(--ds-brand-primary);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.admin-announcement-preview > div span {
+  min-width: 0;
+  font-weight: 700;
+}
+
+.admin-config-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 14px var(--settings-padding);
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+.admin-config-body .admin-config-footer {
+  margin-top: 12px;
+  padding: 14px 0 0;
+}
+
+.admin-config-feedback {
+  display: grid;
+  justify-items: start;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 14rem;
+}
+
+.admin-config-status {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.admin-config-status[data-state="error"],
+.admin-config-status[data-state="success"] {
+  padding: 7px 10px;
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text-inverse);
+}
+
+.admin-config-status[data-state="error"] { background: var(--ds-feedback-danger); }
+.admin-config-status[data-state="success"] { background: var(--ds-feedback-success); }
+.admin-config-status:empty { display: none; }
+
+.admin-config-footer button {
+  min-height: 44px;
+}
+
+.admin-config-footer .admin-primary:disabled {
+  box-shadow: none;
+}
+
+.admin-config-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  padding: 6px 4px 0;
+  font-size: 14px;
+}
+
+.admin-config-related a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.admin-theme-options {
+  justify-items: stretch;
+}
+
+.admin-theme-preference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-block: 8px;
+}
+
+.admin-theme-preference + .admin-theme-preference {
+  border-top: 1px solid var(--ds-border-subtle);
+  padding-top: 18px;
+}
+
+.admin-theme-setting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 104px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--ds-border-control);
+  border-radius: var(--ds-radius-control);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.admin-theme-setting:has(input:checked) {
+  border-color: var(--ds-brand-primary);
+  background: var(--ds-color-lime);
+  color: var(--ds-brand-primary);
+}
+
+.admin-theme-preference .admin-config-status {
+  flex-basis: 100%;
+}
+
+.admin-email-preview-panel .admin-email-preview-frame {
+  height: min(75vh, 900px);
+  min-height: 360px;
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+@media (max-width: 1050px) {
+  .admin-config-layout { grid-template-columns: minmax(0, 1fr); }
+  .admin-config-nav { position: static; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
+  .admin-config-nav a { border-color: var(--ds-border-subtle); background: var(--ds-surface-raised); }
+}
+
+@media (max-width: 620px) {
+  .admin-config-nav,
+  .admin-hero-mockup-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-config-footer > .admin-primary { width: 100%; }
+}

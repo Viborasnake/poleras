@@ -30,7 +30,6 @@ html.admin-theme-dark .admin-dialog::backdrop {
   background: rgb(0 0 0 / 78%);
   backdrop-filter: blur(8px) brightness(.55);
 }
-html.admin-theme-dark .admin-theme-panel { background: linear-gradient(135deg, var(--ds-surface-raised), var(--ds-lilac-50)); }
 html.admin-theme-dark .admin-search,
 html.admin-theme-dark .admin-table th { background: var(--ds-surface-subtle); }
 html.admin-theme-dark .admin-sidebar-note { background: var(--ds-surface-subtle); }
@@ -66,15 +65,15 @@ html.admin-theme-dark .admin-order-complete,
 html.admin-theme-dark .admin-payment-transfer-notice { color: var(--ds-brand-primary) !important; }
 
 /* Mensajes de estado legibles sobre las superficies elevadas del administrador. */
-html.admin-theme-dark :is(.home-order-status[data-state="error"], #admin-rebuild-catalog-status[data-state="error"], .admin-form-disclosure > .ds-disclosure-status[data-tone="error"], .admin-allowed-colors [data-color-config-note]:not([data-tone="success"])) {
+html.admin-theme-dark :is(.home-order-status[data-state="error"], .admin-form-disclosure > .ds-disclosure-status[data-tone="error"], .admin-allowed-colors [data-color-config-note]:not([data-tone="success"])) {
   color: var(--ds-text-inverse);
   background: var(--ds-feedback-danger);
 }
-html.admin-theme-dark :is(#admin-rebuild-catalog-status[data-state="success"], .admin-allowed-colors [data-color-config-note][data-tone="success"]) {
+html.admin-theme-dark .admin-allowed-colors [data-color-config-note][data-tone="success"] {
   color: var(--ds-text-inverse);
   background: var(--ds-feedback-success);
 }
-html.admin-theme-dark :is(.home-order-status[data-state="error"], #admin-rebuild-catalog-status[data-state], .admin-form-disclosure > .ds-disclosure-status[data-tone="error"], .admin-allowed-colors [data-color-config-note]:not(:empty)) {
+html.admin-theme-dark :is(.home-order-status[data-state="error"], .admin-form-disclosure > .ds-disclosure-status[data-tone="error"], .admin-allowed-colors [data-color-config-note]:not(:empty)) {
   border-radius: var(--ds-radius-control);
   padding: 8px 10px;
 }
@@ -85,15 +84,3 @@ html.admin-theme-dark .status-pill { background: #fff3cf; color: #513800; }
 html.admin-theme-dark .status-pill.is-active,
 html.admin-theme-dark .admin-order-complete { background: #ddf8e8; color: #145a35; }
 html.admin-theme-dark .status-pill.is-hidden { background: #e5e3df; color: #262920; }
-
-.admin-theme-options { display: grid; gap: 4px; padding: 0 24px 22px; }
-.admin-theme-option { display: grid; gap: 10px; min-width: 0; padding: 13px 0; border-top: 1px solid var(--ds-border-subtle); }
-.admin-theme-option > div > strong { display: block; font-size: 13px; }
-.admin-theme-option > div > p { margin: 4px 0 0; color: var(--ds-text-secondary); font-size: 11px; line-height: 1.4; }
-.admin-theme-options .admin-form-status { min-height: 0; margin: 0; }
-.admin-theme-options .admin-form-status:empty { display: none; }
-.admin-settings-panel--appearance .admin-theme-options .admin-theme-setting { width: 100%; min-width: 0; justify-content: space-between; color: var(--ds-text-primary); }
-@media (max-width: 620px) {
-  .admin-theme-options { padding: 0 18px 20px; }
-  .admin-settings-panel--appearance .admin-theme-options .admin-theme-setting { width: 100%; }
-}

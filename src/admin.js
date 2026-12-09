@@ -14,7 +14,8 @@ import {productMockupFields,productMockupDraft,mockupInputName,mockupVideoInputN
 import {designProductMockups} from './catalog-product-mockups.js';
 import {catalogVideoFileError,optimizeCatalogVideo} from './video-optimization.js';
 import {catalogDesignVideoUrl} from './featured-design-video.js';
-import {wireStoreSettings as bindStoreSettings,wireAdminNotifications as bindAdminNotifications} from './admin-store-settings.js';
+import {wireStoreSettings,wireAdminNotifications} from './admin-store-settings.js';
+import {isSettingsSection,settingsPageMarkup,showSettingsSection} from './admin-settings-page.js';
 import {mountCouponDisclosure,mountPaymentInstructionsDisclosure} from './admin-settings-disclosure.js';
 import {mountAdminOrderDisclosure} from './admin-order-disclosure.js';
 import {transferAccountPickerMarkup,transferAccountSettingsMarkup,transferForManualOrder,wireManualTransferAccounts,wireTransferAccountSettings} from './admin-transfer-accounts.js';
@@ -32,11 +33,11 @@ import './admin-dark.css';
 import './admin-collections.css';
 import './admin-prices.css';
 import './admin-workspace.css';
+import './admin-settings.css';
 import './admin-order-dialog.css';
 import './admin-catalog-dialog.css';
 import { createClient } from '@supabase/supabase-js';
 import {authWithCaptcha} from './auth-captcha.js';
-import { defaultStoreSettings, normalizeStoreSettings, validateStoreSettings, fetchStoreSettings } from './store-settings.js';
 import { collections as baseCollections, catalogDesigns as baseDesigns, artworkUrl, catalogAssetUrl, catalogMockupPhoto, normalizeMockupFocus, normalizeSampleColor } from './catalog.js';
 import {compatibleSupplierVariants,supplierVariantsForPrice} from './supplier-variant-match.js';
 import { orderSteps, nextOrderStatus, orderProgressIndex, orderStatusLabel, orderKanbanStage } from './order-status.js';
@@ -204,9 +205,8 @@ async function ensureBaseCatalog(){
 }
 
 const routes=[['resumen','home','Resumen'],['productos','box','Productos'],['categorias','tag','Categorías'],['colecciones','layers','Colecciones'],['disenos','image','Diseños'],['tallas','tag','Tallas'],['inventario','box','Inventario'],['insumos','tag','Insumos'],['precios','receipt','Precios'],['pedidos','receipt','Pedidos'],['cotizaciones','receipt','Cotizaciones'],['servicio-cliente','users','Servicio al cliente'],['cupones','tag','Cupones'],['clientes','users','Clientes'],['analitica','chart','Analítica'],['configuracion','settings','Configuración']];
-const configurationAnchors=new Set(['config-store','config-appearance','config-transfer-accounts','config-team','config-system']);
 function quoteIdFromRoute(){return location.hash.match(/^#cotizaciones\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i)?.[1]||''}
-function currentRoute(){const route=location.hash.replace('#','');if(quoteIdFromRoute())return 'cotizaciones';if(configurationAnchors.has(route))return 'configuracion';if(route==='proveedores'){history.replaceState(null,'','#insumos');return 'insumos'}return routes.some(([id])=>id===route)?route:'resumen'}
+function currentRoute(){const route=location.hash.replace('#','');if(quoteIdFromRoute())return 'cotizaciones';if(isSettingsSection(route))return 'configuracion';if(route==='proveedores'){history.replaceState(null,'','#insumos');return 'insumos'}return routes.some(([id])=>id===route)?route:'resumen'}
 function navMarkup(active){
  const catalogIds=new Set(['productos','categorias','colecciones','disenos','tallas','insumos','precios','inventario']);
  const activeOrderCount=adminData.orders.filter(order=>!order.archived_at).length;
@@ -2071,34 +2071,40 @@ function wireThemePreference(){
  ];
  for(const preference of preferences){
   const control=root.querySelector(`#${preference.id}`),status=root.querySelector(`#${preference.status}`);
-  if(!control)continue;
-  const state=control.closest('.admin-theme-setting')?.querySelector('small');
-  control.checked=preference.theme==='dark';
+  const state=control.closest('.admin-theme-setting').querySelector('[data-theme-state]');
+  let currentTheme=preference.theme;
   control.onchange=()=>{
    const theme=control.checked?'dark':'light';
-   try{localStorage.setItem(preference.key,theme)}catch{}
+   try{localStorage.setItem(preference.key,theme)}catch{
+    control.checked=currentTheme==='dark';
+    status.dataset.state='error';
+    status.textContent='No pudimos guardar la preferencia en este navegador.';
+    return;
+   }
+   currentTheme=theme;
    if(preference.key===ADMIN_THEME_STORAGE_KEY)document.documentElement.classList.toggle('admin-theme-dark',theme==='dark');
-   if(state)state.textContent=theme==='dark'?'Activo':'Inactivo';
-   if(status)status.textContent=`${preference.message} ${theme==='dark'?'oscuro':'claro'}.`;
+   state.textContent=theme==='dark'?'Oscuro':'Claro';
+   delete status.dataset.state;
+   status.textContent=`${preference.message} ${theme==='dark'?'oscuro':'claro'}.`;
   };
  }
 }
 function wireEmailPreview(){const disclosure=root.querySelector('#admin-email-preview');if(!disclosure)return;disclosure.addEventListener('toggle',()=>{if(!disclosure.open||disclosure.dataset.loaded==='true')return;const slot=disclosure.querySelector('.admin-email-preview-slot');slot.innerHTML='<iframe class="admin-email-preview-frame" src="/email-preview.html" title="Vista previa de plantillas de email"></iframe>';disclosure.dataset.loaded='true'})}
-function emailTemplatesView(){
- const theme=readThemePreference();
- const content=`${pageHeading('CONFIGURACIÓN','Configuración de la tienda.','Administra lo que ven tus clientes y revisa las comunicaciones del pedido.')}<section class="admin-panel admin-settings-panel"><div class="admin-panel-head"><div><span class="admin-eyebrow">CONTACTO Y AVISOS</span><h2>Información pública</h2><p>Estos cambios aparecen en la tienda y en las páginas del catálogo al volver a cargarlas.</p></div></div><form id="admin-store-settings" class="admin-settings-form" aria-busy="true"><fieldset disabled><div class="admin-settings-grid"><label>WhatsApp de contacto <small>Con código de país. Ejemplo: 56912345678.</small><input name="whatsapp_number" type="tel" inputmode="tel" autocomplete="tel" required value="${defaultStoreSettings.whatsapp_number}"></label><label>Correo de contacto <small>Opcional; aparecerá en el pie de página.</small><input name="support_email" type="email" autocomplete="email" placeholder="hola@droska.cl"></label></div><label class="admin-settings-check"><input name="announcement_enabled" type="checkbox" checked> Mostrar aviso superior</label><label>Texto del aviso <input name="announcement_text" type="text" maxlength="100" required value="${safe(defaultStoreSettings.announcement_text)}"></label><div class="admin-settings-actions"><button class="admin-primary" type="submit">Guardar cambios</button><span class="admin-settings-unsaved" id="admin-settings-unsaved" hidden>Hay cambios sin guardar</span></div></fieldset><p id="admin-settings-status" class="admin-form-status" role="status" aria-live="polite">Cargando configuración…</p><button id="admin-settings-retry" class="admin-secondary" type="button" hidden>Reintentar</button></form></section><section class="admin-panel admin-theme-panel"><div class="admin-panel-head"><div><span class="admin-eyebrow">APARIENCIA</span><h2>Modo de color en este navegador</h2><p>La preferencia es local. Se aplica al abrir la tienda pública desde este dispositivo.</p></div><label class="admin-theme-setting"><span><strong>Modo oscuro</strong><small>${theme==='dark'?'Activo':'Inactivo'}</small></span><input id="admin-theme-dark" type="checkbox" ${theme==='dark'?'checked':''} aria-label="Activar modo oscuro en este navegador"><i aria-hidden="true"></i></label></div><p id="admin-theme-status" class="admin-form-status" role="status" aria-live="polite"></p></section><section class="admin-panel admin-settings-panel"><div class="admin-panel-head"><div><span class="admin-eyebrow">OPERACIÓN</span><h2>Gestionar ventas</h2><p>Los precios, cupones y pedidos tienen sus propios controles y permisos.</p></div></div><nav class="admin-settings-links" aria-label="Configuración de ventas"><a class="admin-secondary" href="#precios">Precios</a><a class="admin-secondary" href="#cupones">Cupones</a><a class="admin-secondary" href="#pedidos">Pedidos y pagos</a></nav></section><section class="admin-panel admin-settings-panel"><div class="admin-panel-head"><div><span class="admin-eyebrow">COMUNICACIONES INTERNAS</span><h2>Avisos de pedidos</h2><p>El equipo recibe avisos de nuevos pedidos. El envío requiere Resend configurado en el servidor.</p></div></div><form id="admin-notification-settings" class="admin-settings-form" aria-busy="true"><fieldset disabled><label class="admin-settings-check"><input name="enabled" type="checkbox" checked> Enviar avisos internos</label><label>Correo destinatario <small>Si queda vacío, se usa el correo definido en el servidor.</small><input name="recipient_email" type="email" autocomplete="email" placeholder="equipo@droska.cl"></label><div class="admin-settings-actions"><button class="admin-primary" type="submit">Guardar avisos</button></div></fieldset><p class="admin-form-status" role="status" aria-live="polite">Cargando avisos…</p><button class="admin-secondary" type="button" data-notification-retry hidden>Reintentar</button></form></section><section class="admin-panel admin-email-preview-panel"><div class="admin-panel-head"><div><span class="admin-eyebrow">COMUNICACIONES</span><h2>Plantillas de email</h2><p>Vista de revisión. El envío automático depende de la configuración segura del servidor.</p></div><a class="admin-secondary" href="/email-preview.html" target="_blank" rel="noreferrer">Abrir aparte ↗</a></div><details class="admin-email-disclosure" id="admin-email-preview"><summary><span><strong>Vista temporal de plantillas</strong><small>Revísala solo cuando la necesites.</small></span><b>Ver plantillas <i aria-hidden="true">↓</i></b></summary><div class="admin-email-preview-slot"></div></details></section>`;
- shell(content,'configuracion');wireThemePreference();wireEmailPreview();wireStoreSettings();wireAdminNotifications();
-}
 function settingsView(){
- const theme=readThemePreference();
- const adminTheme=readAdminThemePreference();
- const viewStore=`<a class="admin-secondary" href="/" target="_blank" rel="noreferrer">Ver tienda ↗</a>`;
- const content=`${pageHeading('CONFIGURACIÓN','Configuración.','Edita solo lo que necesitas y guarda cada grupo con claridad.',viewStore)}<nav class="admin-config-nav" aria-label="Secciones de configuración"><a href="#config-store">Tienda pública</a><a href="#config-appearance">Apariencia</a><a href="#config-transfer-accounts">Transferencias</a><a href="#config-team">Equipo</a><a href="#config-system">Sistema</a></nav><div class="admin-config-layout"><section id="config-store" class="admin-panel admin-settings-panel admin-settings-panel--public"><div class="admin-panel-head"><div><span class="admin-eyebrow">TIENDA PÚBLICA</span><h2>Lo que ven y usan tus clientes</h2><p>Contacto, compra, portada y avisos. Abre únicamente la sección que quieras cambiar.</p></div><span class="admin-config-tag">Publicado</span></div><form id="admin-store-settings" class="admin-settings-form" aria-busy="true"><fieldset disabled><div class="admin-settings-grid"><label>WhatsApp de contacto <small>Incluye 56 y los nueve dígitos.</small><input name="whatsapp_number" type="tel" inputmode="tel" autocomplete="tel" required value="${defaultStoreSettings.whatsapp_number}"></label><label>Correo de contacto <small>Opcional; aparece en el pie de página.</small><input name="support_email" type="email" autocomplete="email" placeholder="hola@droska.cl"></label></div><div class="admin-setting-option"><label class="admin-settings-check"><input name="announcement_enabled" type="checkbox" checked> Mostrar aviso superior</label><small>Una frase breve que acompaña la parte superior de la tienda.</small></div><label>Texto del aviso <input name="announcement_text" type="text" maxlength="100" required value="${safe(defaultStoreSettings.announcement_text)}"></label><div class="admin-settings-actions"><button class="admin-primary" type="submit">Guardar cambios</button><span class="admin-settings-unsaved" id="admin-settings-unsaved" hidden>Hay cambios sin guardar</span></div></fieldset><p id="admin-settings-status" class="admin-form-status" role="status" aria-live="polite">Cargando configuración…</p><button id="admin-settings-retry" class="admin-secondary" type="button" hidden>Reintentar</button></form></section><section id="config-appearance" class="admin-panel admin-theme-panel admin-settings-panel--appearance"><div class="admin-panel-head"><div><span class="admin-eyebrow">APARIENCIA</span><h2>Modo de color</h2><p>Estas preferencias se guardan solo en este navegador.</p></div></div><div class="admin-theme-options"><div class="admin-theme-preference"><div><strong>Tienda pública</strong><p>Se aplica al abrir o recargar la tienda.</p></div><label class="admin-theme-setting"><span><strong>Oscuro</strong><small>${theme==='dark'?'Activo':'Inactivo'}</small></span><input id="admin-storefront-theme-dark" type="checkbox" ${theme==='dark'?'checked':''} aria-label="Modo oscuro de la tienda pública"><i aria-hidden="true"></i></label><p id="admin-storefront-theme-status" class="admin-form-status" role="status" aria-live="polite"></p></div><div class="admin-theme-preference"><div><strong>Administración</strong><p>Cambia este panel al instante.</p></div><label class="admin-theme-setting"><span><strong>Oscuro</strong><small>${adminTheme==='dark'?'Activo':'Inactivo'}</small></span><input id="admin-panel-theme-dark" type="checkbox" ${adminTheme==='dark'?'checked':''} aria-label="Modo oscuro de Administración"><i aria-hidden="true"></i></label><p id="admin-panel-theme-status" class="admin-form-status" role="status" aria-live="polite"></p></div></div></section></div><section id="config-system" class="admin-panel admin-settings-panel admin-settings-panel--seo"><div class="admin-panel-head"><div><span class="admin-eyebrow">SISTEMA</span><h2>Catálogo SEO</h2><p>Regenera las fichas, URLs y sitemap del catálogo publicado.</p></div><span class="admin-config-tag">Manual</span></div><div class="admin-settings-actions"><button id="admin-rebuild-catalog" class="admin-secondary" type="button">Regenerar páginas SEO</button></div><p id="admin-rebuild-catalog-status" class="admin-form-status" role="status" aria-live="polite">Sin regeneraciones en curso.</p></section><section id="config-team" class="admin-panel admin-settings-panel admin-settings-panel--notifications"><div class="admin-panel-head"><div><span class="admin-eyebrow">EQUIPO</span><h2>Avisos de pedidos</h2><p>Recibe un correo cuando entre un pedido nuevo.</p></div><span class="admin-config-tag">Interno</span></div><form id="admin-notification-settings" class="admin-settings-form admin-notification-form" aria-busy="true"><fieldset disabled><div class="admin-notification-row"><div><label class="admin-settings-check"><input name="enabled" type="checkbox" checked> Enviar avisos internos</label><small>Requiere el remitente de Resend configurado en el servidor.</small></div><label>Destinatario <input name="recipient_email" type="email" autocomplete="email" placeholder="equipo@droska.cl"><small>Vacío: se usa el correo del servidor.</small></label></div><div class="admin-settings-actions"><button class="admin-primary" type="submit">Guardar avisos</button><span class="admin-settings-unsaved" data-notification-unsaved hidden>Hay cambios sin guardar</span></div></fieldset><p class="admin-form-status" role="status" aria-live="polite">Cargando avisos…</p><button class="admin-secondary" type="button" data-notification-retry hidden>Reintentar</button></form></section>${transferAccountSettingsMarkup()}<section class="admin-panel admin-settings-panel admin-settings-panel--operations"><div class="admin-panel-head"><div><span class="admin-eyebrow">VENTAS</span><h2>Accesos operativos</h2><p>Las tareas frecuentes viven en su propia vista.</p></div></div><nav class="admin-config-actions" aria-label="Configuración de ventas"><a href="#precios"><strong>Precios</strong><span>Publica valores y revisa márgenes.</span><i aria-hidden="true">→</i></a><a href="#cupones"><strong>Cupones</strong><span>Crea y pausa descuentos.</span><i aria-hidden="true">→</i></a><a href="#pedidos"><strong>Pedidos y pagos</strong><span>Revisa cobros y producción.</span><i aria-hidden="true">→</i></a></nav></section><section class="admin-panel admin-email-preview-panel"><div class="admin-panel-head"><div><span class="admin-eyebrow">CLIENTES</span><h2>Plantillas de email</h2><p>Comprueba el mensaje antes de necesitarlo.</p></div><a class="admin-secondary" href="/email-preview.html" target="_blank" rel="noreferrer">Abrir aparte ↗</a></div><details class="admin-email-disclosure" id="admin-email-preview"><summary><span><strong>Vista previa de plantillas</strong><small>Se carga solo al abrirla.</small></span><b>Ver plantillas <i aria-hidden="true">↓</i></b></summary><div class="admin-email-preview-slot"></div></details></section>`;
- shell(content,'configuracion');wireThemePreference();wireEmailPreview();wireStoreSettings();wireAdminNotifications();wireTransferAccountSettings(root,supabase);wireCatalogRebuild();
+ const shirtProductId=adminData.productTypes.find(product=>product.slug==='poleras')?.id;
+ const activeCollections=new Set(adminData.collections.filter(collection=>collection.active&&collection.product_type_id===shirtProductId).map(collection=>collection.id));
+ const mockups=adminData.designs
+  .filter(design=>design.active&&design.mockup_path&&activeCollections.has(design.collection_id))
+  .map(design=>({id:design.id,name:design.name,collection:collectionName(design.collection_id),photo:catalogMockupPhoto(design.slug,design.mockup_path)}));
+ shell(settingsPageMarkup({icon,theme:readThemePreference(),adminTheme:readAdminThemePreference(),mockups}),'configuracion');
+ showSettingsSection(root,location.hash.slice(1));
+ wireThemePreference();
+ wireEmailPreview();
+ wireStoreSettings(root,supabase);
+ wireAdminNotifications(root,supabase);
+ wireTransferAccountSettings(root,supabase);
+ wireCatalogRebuild();
 }
-
-function wireStoreSettings(){return bindStoreSettings({root,adminData,supabase,catalogMockupPhoto,collectionName})}
-function wireAdminNotifications(){return bindAdminNotifications({root,supabase})}
 
 function plannedView(route){const label=routes.find(([id])=>id===route)?.[2]||'Sección';const content=`${pageHeading('PRÓXIMA ETAPA',`${label}.`,'La estructura ya está preparada. Activaremos esta vista en una siguiente etapa sin mezclarla con el trabajo actual.')}<section class="admin-panel admin-empty"><strong>${label} todavía no está habilitada.</strong><p>Por ahora puedes trabajar en Resumen, Catálogo y Pedidos.</p><a class="admin-secondary" href="#resumen">Volver al resumen</a></section>`;shell(content,route)}
 function customerServiceView(){
@@ -2138,11 +2144,10 @@ function wireCatalogRebuild(){
  const button=root.querySelector('#admin-rebuild-catalog'),status=root.querySelector('#admin-rebuild-catalog-status');
  if(!button||!status)return;
  const setStatus=(message,state)=>{status.textContent=message;status.dataset.state=state};
- setStatus('Listo para regenerar cuando lo necesites.','ready');
  button.onclick=async()=>{
   button.disabled=true;
   button.setAttribute('aria-busy','true');
-  button.textContent='Regenerando…';
+  button.textContent='Solicitando…';
   setStatus('Solicitando la regeneración del catálogo SEO…','progress');
   try{
    const rebuild=await requestCatalogRebuild();
@@ -2158,33 +2163,27 @@ function wireCatalogRebuild(){
 }
 async function refreshData(message,catalogChanged=false){
  adminData=await readAdminData();
- if(currentRoute()!=='cotizaciones'||!root.querySelector('.quote-admin'))render();
+ const route=currentRoute();
+ const keepOpen=(route==='cotizaciones'&&root.querySelector('.quote-admin'))||(route==='configuracion'&&root.querySelector('.admin-config-layout'));
+ if(!keepOpen)render();
  if(message)toast(message);
  if(!catalogChanged)return;
  try{const rebuild=await requestCatalogRebuild();if(rebuild.queued)toast('Cambio guardado · actualizando páginas SEO.');}
  catch(error){console.error(error);toast('Cambio guardado · publicación SEO pendiente.');}
 }
 function watchNewOrders(){if(adminOrdersChannel)supabase.removeChannel(adminOrdersChannel);let refreshing=false;const refreshFromPayment=async message=>{if(refreshing||(currentRoute()==='servicio-cliente'&&root.querySelector('dialog[open]')))return;refreshing=true;try{await refreshData(message)}finally{refreshing=false}};adminOrdersChannel=supabase.channel('admin-orders-and-payments').on('postgres_changes',{event:'INSERT',schema:'public',table:'orders'},()=>refreshFromPayment('Llegó un nuevo pedido.')).on('postgres_changes',{event:'UPDATE',schema:'public',table:'orders'},()=>refreshFromPayment('El estado de un pedido se actualizó.')).on('postgres_changes',{event:'INSERT',schema:'public',table:'payments'},()=>refreshFromPayment('Se registró un pago.')).on('postgres_changes',{event:'UPDATE',schema:'public',table:'payments'},()=>refreshFromPayment('El estado de un pago se actualizó.')).subscribe()}
-function scrollToConfigurationSection(){
- const anchor=location.hash.slice(1);
- if(!configurationAnchors.has(anchor))return false;
- const section=root.querySelector(`#${anchor}`);
- if(!section)return false;
- section.tabIndex=-1;
- section.focus({preventScroll:true});
- section.scrollIntoView();
- return true;
-}
-async function boot(){if(await handlePasswordRecovery())return;loadingView();const {data:{user}}=await supabase.auth.getUser();if(!user)return loginView();const {data:isAdmin,error}=await supabase.rpc('is_admin');if(error||!isAdmin)return deniedView();sessionUser=user;try{await ensureBaseCatalog();adminData=await readAdminData();if(currentRoute()==='clientes')await loadCustomerAccounts();render();scrollToConfigurationSection();watchNewOrders()}catch(error){root.innerHTML=`<section class="admin-login"><h1>No pudimos cargar el panel.</h1><p class="admin-notice admin-error" role="alert">${safe(error.message)}</p><button class="admin-secondary" id="admin-retry">Reintentar</button></section>`;root.querySelector('#admin-retry').onclick=boot}}
+async function boot(){if(await handlePasswordRecovery())return;loadingView();const {data:{user}}=await supabase.auth.getUser();if(!user)return loginView();const {data:isAdmin,error}=await supabase.rpc('is_admin');if(error||!isAdmin)return deniedView();sessionUser=user;try{await ensureBaseCatalog();adminData=await readAdminData();if(currentRoute()==='clientes')await loadCustomerAccounts();render();watchNewOrders()}catch(error){root.innerHTML=`<section class="admin-login"><h1>No pudimos cargar el panel.</h1><p class="admin-notice admin-error" role="alert">${safe(error.message)}</p><button class="admin-secondary" id="admin-retry">Reintentar</button></section>`;root.querySelector('#admin-retry').onclick=boot}}
 window.addEventListener('hashchange',async()=>{
- if(!adminData||scrollToConfigurationSection())return;
+ if(!adminData)return;
  const route=currentRoute();
+ if(route==='configuracion'&&showSettingsSection(root,location.hash.slice(1),{focus:true}))return;
  if(route==='clientes'){
   try{await loadCustomerAccounts()}catch(error){toast(error.message);return}
   if(currentRoute()!==route)return;
  }
  render();
- if(!scrollToConfigurationSection())focusPageHeading();
+ if(route==='configuracion')showSettingsSection(root,location.hash.slice(1),{focus:true});
+ else focusPageHeading();
 });
 boot();
 async function rollbackOrder(button){const order=adminData.orders.find(item=>String(item.id)===String(button.dataset.rollbackOrder));if(!order||!canReturnOrderToIncoming(order))return;if(!await confirmOrderAction(root,{orderId:order.id,title:'Volver a Pedido ingresado',message:'El pedido regresará a la columna Pedido ingresado del tablero.',action:'Devolver pedido'}))return;button.disabled=true;button.textContent='Devolviendo…';if(import.meta.env.DEV&&String(order.id).startsWith('LOCAL-')){const orders=readLocalOrders(),local=orders.find(item=>item.id===order.id);if(local){const now=new Date().toISOString();local.status='paid';local.order_status_history=[...(local.order_status_history||[]),{id:`${order.id}-${now}`,status:'paid',note:'Pedido devuelto a Pedido ingresado.',created_at:now}];localStorage.setItem(LOCAL_DEMO_ORDERS_KEY,JSON.stringify(orders));await refreshData('Pedido devuelto a Pedido ingresado.');return}}const {data,error}=await supabase.functions.invoke('update-order-status',{body:{orderId:order.id,status:'paid',rollback:true}});if(error||data?.error){button.disabled=false;button.textContent='Volver a ingresado';toast(await emailActionError(error,data,'No pudimos devolver el pedido.'));return}await refreshData('Pedido devuelto a Pedido ingresado.')}

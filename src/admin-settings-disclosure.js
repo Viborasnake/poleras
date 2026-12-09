@@ -34,18 +34,3 @@ export function mountPaymentInstructionsDisclosure(form){
  ],onDestroy:()=>{abort.abort();source.forEach((node,index)=>node.hidden=hidden[index]);fields.forEach((field,index)=>field.disabled=disabled[index]);bank.hidden=false;account.disabled=false;grid.hidden=false;urlLabel.hidden=false;url.disabled=urlDisabled;url.required=urlRequired}});
  source.forEach(node=>node.hidden=true);return controller;
 }
-export function mountStoreSettingsDisclosure(form){
- const root=form.querySelector(':scope > fieldset'),announcement=[root.querySelector('.admin-setting-option'),nodeFor(form,'announcement_text'),nodeFor(form,'announcement_origin_text')];
- const hero=form.querySelector('.admin-hero-mockups'),contact=form.querySelector('.admin-settings-grid'),purchase=form.querySelector('.admin-purchase-settings');
- return mountAdminFormDisclosure(form,'store-settings',{editableSections:true,specs:[
-  {id:'contact',title:'Contacto público',nodes:[contact],valid:()=>/^56\d{9}$/.test(form.elements.whatsapp_number.value.replace(/\D/g,''))&&(!form.elements.support_email.value||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.elements.support_email.value.trim())),error:'Revisa el WhatsApp chileno y el correo de contacto.'},
-  {id:'purchase',title:'Métodos de compra',nodes:[purchase]},
-  {id:'layout',title:'Diseño de la tienda',nodes:[form.querySelector('.admin-home-layout')]},
-  {id:'hero',title:'Mockups de portada',nodes:[hero],valid:()=>{const count=form.querySelectorAll('[name="hero_catalog_design_ids"]:checked').length;return count===0||count===3},summary:()=>{const count=form.querySelectorAll('[name="hero_catalog_design_ids"]:checked').length;return count?`${count} de 3 · ${adminFieldSummary(hero,{limit:Infinity})}`:'Selección automática de diseños activos'},error:'Elige exactamente tres mockups o deja la selección automática.'},
-  {id:'announcement',title:'Aviso superior',nodes:announcement},
- ]});
-}
-export function mountNotificationSettingsDisclosure(form){
- const row=form.querySelector('.admin-notification-row'),nodes=row?[row]:[...form.querySelector(':scope > fieldset').querySelectorAll(':scope > label')];
- return mountAdminFormDisclosure(form,'notification-settings',{editableSections:true,specs:[{id:'notifications',title:'Avisos de pedidos',nodes}]});
-}
