@@ -1,3 +1,5 @@
+import {protectedStoreFields} from '../supabase/functions/_shared/sensitive-admin-settings.js';
+import {confirmSensitiveSettings} from './admin-sensitive-confirmation.js';
 import {fetchStoreSettings, saveStoreSettings, normalizeStoreSettings, validateStoreSettings} from './store-settings.js';
 
 const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
@@ -173,7 +175,12 @@ function bindSettingsForm(form, {load, save, fill, read, refresh, validate = () 
     submit.textContent = 'Guardando…';
     setStatus('Guardando cambios…');
     try {
-      saved = await save(draft, saved);
+      const next = await save(draft, saved);
+      if (!next) {
+        setStatus('Tienes cambios sin guardar.');
+        return;
+      }
+      saved = next;
       fill(saved);
       refresh(saved, saved);
       setStatus(messages.saved, 'success');
@@ -183,6 +190,8 @@ function bindSettingsForm(form, {load, save, fill, read, refresh, validate = () 
     } finally {
       setBusy(false);
       submit.textContent = saveLabel;
+      submit.disabled = sameValue(read(saved), saved);
+      if (!submit.disabled && document.activeElement === document.body) submit.focus();
     }
   };
   void loadSettings();
@@ -272,9 +281,18 @@ export function wireStoreSettings(root, supabase) {
 
   bindSettingsForm(form, {
     load: () => fetchStoreSettings(supabase),
-    save: (draft, saved) => {
+    async save(draft, saved) {
       const changedFields = Object.keys(draft).filter(name => !sameValue(draft[name], saved[name]));
-      return saveStoreSettings(supabase, draft, {fields: changedFields});
+      if (!changedFields.some(name => protectedStoreFields.includes(name))) {
+        return saveStoreSettings(supabase, draft, {fields: changedFields});
+      }
+      const changes = Object.fromEntries(changedFields.map(name => [name, draft[name]]));
+      const confirmation = await confirmSensitiveSettings(supabase, {action: 'storefront', changes}, {
+        title: 'Autorizar cambios en la tienda',
+        description: 'Confirma tu identidad para cambiar el contacto público, los métodos de compra o el aviso superior.',
+        action: 'Guardar cambios',
+      });
+      return confirmation ? normalizeStoreSettings(confirmation.value) : null;
     },
     read, fill, refresh, validate,
     messages: {
@@ -297,10 +315,14 @@ export function wireAdminNotifications(root, supabase) {
       if (error) throw error;
       return normalize(data);
     },
-    async save(draft) {
-      const {data, error} = await settings().update({...draft, updated_at: new Date().toISOString()}).eq('id', true).select('enabled,recipient_email').single();
-      if (error) throw error;
-      return normalize(data);
+    async save(draft, saved) {
+      const changes = Object.fromEntries(Object.entries(draft).filter(([name, value]) => value !== saved[name]));
+      const confirmation = await confirmSensitiveSettings(supabase, {action: 'notifications', changes}, {
+        title: 'Autorizar cambios en avisos',
+        description: 'Confirma tu identidad para cambiar quién recibe los avisos de pedidos o si se envían.',
+        action: 'Guardar avisos',
+      });
+      return confirmation ? normalize(confirmation.value) : null;
     },
     fill(data) {
       enabled.checked = data.enabled;

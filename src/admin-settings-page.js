@@ -39,13 +39,10 @@ export function settingsPageMarkup({icon, theme, adminTheme, mockups}) {
           <div class="admin-panel admin-config-panel">
             <header class="admin-config-heading">
               <h2 id="settings-store-title" tabindex="-1">Tienda pública</h2>
-              <p>Los cambios se aplican al recargar la tienda.</p>
+              <p>Los cambios se aplican al recargar la tienda. El contacto, los métodos de compra y el aviso superior requieren verificación en dos pasos.</p>
             </header>
             ${storeSettingsFormMarkup(mockups)}
           </div>
-          <nav class="admin-config-related" aria-label="Gestión de ventas">
-            <a href="#precios">Precios</a><a href="#cupones">Cupones</a><a href="#pedidos">Pedidos y pagos</a>
-          </nav>
         </section>
         <section id="settings-config-transfer-accounts" data-settings-section="config-transfer-accounts" aria-labelledby="transfer-accounts-title" hidden>
           ${transferAccountSettingsMarkup()}
@@ -69,13 +66,13 @@ export function settingsPageMarkup({icon, theme, adminTheme, mockups}) {
             </header>
             <div class="admin-config-body">
               <h3>Avisos de pedidos</h3>
-              <p>Envía un correo al equipo cuando entra un pedido. El envío requiere que Resend esté configurado.</p>
+              <p>Envía un correo al equipo cuando entra un pedido. El envío requiere Resend. Cambiar el destinatario o la opción de envío requiere verificación en dos pasos.</p>
               ${notificationSettingsFormMarkup()}
             </div>
           </div>
           <div class="admin-panel admin-email-preview-panel">
             <header class="admin-config-heading admin-config-heading--action">
-              <div><h3>Correos a clientes</h3><p>Revisa las plantillas de los correos automáticos.</p></div>
+              <div><h3>Plantillas de correo</h3><p>Consulta los correos de pedidos, cotizaciones, cuentas y avisos internos.</p></div>
               <a class="admin-secondary" href="/email-preview.html" target="_blank" rel="noreferrer" aria-label="Abrir plantillas en una pestaña nueva">Abrir aparte <span aria-hidden="true">↗</span></a>
             </header>
             <details class="admin-config-row" id="admin-email-preview">

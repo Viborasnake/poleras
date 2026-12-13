@@ -1,3 +1,4 @@
+import {storeSettingsColumns} from '../supabase/functions/_shared/sensitive-admin-settings.js';
 import {DEFAULT_PRINT_PRICES,normalizePrintPrices} from '../supabase/functions/_shared/print-pricing.js';
 
 export const defaultStoreSettings=Object.freeze({
@@ -50,7 +51,7 @@ export function validateStoreSettings(settings){
   return '';
 }
 
-export const storeSettingsColumns='storefront_layout,whatsapp_number,support_email,catalog_purchase_method,personalized_purchase_method,hero_catalog_design_ids,announcement_enabled,announcement_text,announcement_origin_text,quality_review_fee_clp,front_large_clp,front_pocket_clp,back_large_clp,arm_clp';
+export {storeSettingsColumns};
 
 export async function fetchStoreSettings(client,{signal}={}){
   const read=columns=>{

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Plantillas de correo · Droska</title>
+  <script type="module" src="/src/email-preview.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Plantillas de correo</h1>
+      <p>Elige un correo para revisar su asunto y contenido con datos de ejemplo.</p>
+    </header>
+    <label for="email-template">Plantilla</label>
+    <select id="email-template"></select>
+    <section class="email-preview-card" aria-label="Vista previa del correo">
+      <div class="email-preview-subject"><span>Asunto</span><h2 id="email-subject"></h2></div>
+      <p id="email-source" hidden></p>
+      <iframe id="email-preview" title="Cuerpo del correo de ejemplo" sandbox="allow-same-origin"></iframe>
+    </section>
+  </main>
+</body>
+</html>

@@ -309,8 +309,7 @@
   gap: 2px;
 }
 
-.admin-config-fields a,
-.admin-config-related a {
+.admin-config-fields a {
   color: var(--ds-color-link);
   font-weight: 700;
   text-decoration: underline;
@@ -456,20 +455,6 @@
   box-shadow: none;
 }
 
-.admin-config-related {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  padding: 6px 4px 0;
-  font-size: 14px;
-}
-
-.admin-config-related a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
-
 .admin-theme-options {
   justify-items: stretch;
 }
@@ -530,3 +515,11 @@
   .admin-settings-grid { grid-template-columns: minmax(0, 1fr); }
   .admin-config-footer > .admin-primary { width: 100%; }
 }
+
+.admin-sensitive-dialog [hidden] { display: none !important; }
+.admin-sensitive-setup, .admin-sensitive-qr { display: grid; justify-items: start; gap: 12px; }
+.admin-sensitive-setup p { margin: 0; font-size: 14px; }
+.admin-sensitive-qr img { display: block; padding: 8px; background: var(--ds-text-inverse); border-radius: var(--ds-radius-control); }
+.admin-sensitive-qr summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
+.admin-sensitive-qr code { display: block; overflow-wrap: anywhere; }
+.admin-transfer-account-actions button { min-height: 44px; }

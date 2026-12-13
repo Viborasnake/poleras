@@ -24,3 +24,6 @@ verify_jwt = false
 
 [functions.send-direct-quote-email]
 verify_jwt = false
+
+[functions.admin-sensitive-settings]
+verify_jwt = false

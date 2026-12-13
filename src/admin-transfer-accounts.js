@@ -1,3 +1,4 @@
+import {confirmSensitiveSettings} from './admin-sensitive-confirmation.js';
 import {showOrderDialog} from './admin-order-dialog.js';
 import {escapeHtml} from './admin-ui.js';
 
@@ -67,7 +68,7 @@ export function wireManualTransferAccounts(form, supabase) {
 
 export function transferAccountSettingsMarkup() {
   return `<section id="config-transfer-accounts" class="admin-panel admin-settings-panel admin-transfer-settings" aria-labelledby="transfer-accounts-title">
-    <div class="admin-panel-head"><div><h2 id="transfer-accounts-title">Cuentas de transferencia</h2><p>Elige la cuenta predeterminada para las transferencias de la tienda, las cotizaciones y los pedidos manuales.</p></div>
+    <div class="admin-panel-head"><div><h2 id="transfer-accounts-title">Cuentas de transferencia</h2><p>Elige la cuenta predeterminada para nuevas transferencias. Agregar, editar, eliminar o cambiar la predeterminada requiere verificación en dos pasos.</p></div>
       <button type="button" class="admin-primary" data-add-transfer-account disabled>Agregar cuenta</button></div>
     <p class="admin-form-status" role="status"></p>
     <button class="admin-secondary" type="button" data-retry-transfer-accounts hidden>Reintentar</button>
@@ -95,26 +96,39 @@ export function wireTransferAccountSettings(root, supabase) {
       if (focusId) retry.focus();
       return;
     }
-    list.innerHTML = data.map(account => `<li><div><strong>${escapeHtml(accountLabel(account))}</strong><small>${escapeHtml(account.bank)}${account.is_default ? ' · Predeterminada' : account.active ? '' : ' · Pausada'}</small></div>
+    list.innerHTML = data.map(account => `<li><div><strong>${escapeHtml(accountLabel(account))}</strong><small>${escapeHtml(account.bank)}${account.is_default ? ' · Predeterminada' : account.active ? '' : ' · Pausada'}</small>
+      ${account.is_default ? '<small>Para eliminarla, elige otra cuenta predeterminada.</small>' : ''}</div>
       <span class="admin-transfer-account-actions">${account.active && !account.is_default ? `<button class="admin-secondary" type="button" data-set-default aria-label="Usar ${escapeHtml(account.label)} como predeterminada">Usar como predeterminada</button>` : ''}
-      <button class="admin-secondary" type="button" data-edit-account aria-label="Editar cuenta ${escapeHtml(account.label)}">Editar</button></span></li>`).join('');
+      <button class="admin-secondary" type="button" data-edit-account aria-label="Editar cuenta ${escapeHtml(account.label)}">Editar</button>
+      <button class="admin-secondary" type="button" data-transfer-delete aria-label="Eliminar cuenta ${escapeHtml(account.label)}" ${account.is_default ? 'disabled' : ''}>Eliminar</button></span></li>`).join('');
     const buttons = [...list.querySelectorAll('[data-edit-account]')];
     [...list.children].forEach((row, index) => {
       const account = data[index];
       buttons[index].onclick = () => edit(account);
-      row.querySelector('[data-set-default]')?.addEventListener('click', async () => {
-        add.disabled = true;
-        list.querySelectorAll('button').forEach(button => { button.disabled = true; });
-        status.textContent = 'Guardando cuenta predeterminada…';
-        const {error: saveError} = await supabase.rpc('set_default_transfer_account', {account_id: account.id});
-        if (panel.isConnected) await load(saveError ? 'No pudimos guardar la cuenta predeterminada.' : 'Cuenta predeterminada guardada.', account.id);
-      });
+      row.querySelector('[data-transfer-delete]').onclick = () => confirmAccountAction(account, 'delete');
+      const selectDefault = row.querySelector('[data-set-default]');
+      if (selectDefault) selectDefault.onclick = () => confirmAccountAction(account, 'set-default');
     });
     status.textContent = message || (data.length
       ? data.some(account => account.is_default) ? '' : 'Selecciona una cuenta predeterminada.'
       : 'Aún no tienes cuentas guardadas.');
     add.disabled = false;
     if (focusId) (buttons[data.findIndex(account => account.id === focusId)] ?? add).focus();
+  }
+
+  async function confirmAccountAction(account, action) {
+    const removing = action === 'delete';
+    const confirmation = await confirmSensitiveSettings(supabase, {action, accountId: account.id, revision: account.revision}, {
+      title: removing ? 'Eliminar cuenta de transferencia' : 'Cambiar cuenta predeterminada',
+      description: removing
+        ? `Se eliminará ${accountLabel(account)}. Los pedidos con instrucciones emitidas conservan sus datos de pago.`
+        : `${accountLabel(account)} se usará para nuevas transferencias de la tienda, las cotizaciones y los pedidos manuales.`,
+      action: removing ? 'Eliminar cuenta' : 'Cambiar predeterminada',
+      danger: removing,
+    });
+    if (!confirmation || !panel.isConnected) return;
+    const message = confirmation.stale ? 'Lista actualizada.' : removing ? 'Cuenta eliminada.' : 'Cuenta predeterminada guardada.';
+    await load(message, account.id);
   }
 
   function edit(account) {
@@ -146,27 +160,28 @@ export function wireTransferAccountSettings(root, supabase) {
         empty.focus();
         return;
       }
-      const values = {
+      const changes = {
         ...readTransferFields(form), label: form.elements.label.value.trim(),
-        active: form.elements.active.checked, revision: crypto.randomUUID(),
+        active: form.elements.active.checked,
       };
       dialog.setAttribute('aria-busy', 'true');
       [submit, ...close].forEach(button => { button.disabled = true; });
-      result.textContent = 'Guardando cuenta…';
-      const query = supabase.from(table);
-      const save = account ? query.update(values).eq('id', account.id).eq('revision', account.revision) : query.insert(values);
-      const {data, error} = await save.select('id').maybeSingle();
-      if (!panel.isConnected) return;
-      if (!error && data) {
+      result.textContent = '';
+      try {
+        const mutation = account ? {action: 'update', accountId: account.id, revision: account.revision, changes} : {action: 'create', changes};
+        const confirmation = await confirmSensitiveSettings(supabase, mutation, {
+          title: account ? 'Autorizar edición de cuenta' : 'Autorizar nueva cuenta',
+          description: `Confirma tu identidad para guardar ${changes.label} · termina en ${changes.account_number.slice(-4)}.`,
+          action: 'Guardar cuenta',
+        });
+        if (!confirmation || !panel.isConnected) return;
         dialog.close();
-        await load('Cuenta guardada.', data.id);
-        return;
+        await load(confirmation.stale ? 'Lista actualizada.' : 'Cuenta guardada.', confirmation.value ?? account?.id);
+      } finally {
+        dialog.removeAttribute('aria-busy');
+        [submit, ...close].forEach(button => { button.disabled = false; });
+        if (dialog.open) submit.focus();
       }
-      result.textContent = error ? 'No pudimos guardar la cuenta. Revisa los datos e inténtalo nuevamente.' : 'La cuenta cambió en otra sesión. Cierra este formulario para cargar los datos actualizados.';
-      if (!error) dialog.addEventListener('close', () => void load('', account.id), {once: true});
-      dialog.removeAttribute('aria-busy');
-      close.forEach(button => { button.disabled = false; });
-      submit.disabled = !error;
     };
   }
 

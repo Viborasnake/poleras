@@ -22,7 +22,8 @@ Usaremos Resend, igual que para los correos de estado de pedidos. Su plan gratui
    Resend documenta estos valores en su [configuración SMTP](https://resend.com/changelog/smtp-service).
 4. En `Authentication → URL Configuration`, confirma el Site URL de producción y agrega la URL local y la URL pública en Redirect URLs. La app ya envía `emailRedirectTo` usando `VITE_SITE_URL` cuando está configurada.
 5. En `Authentication → Email Templates → Confirm signup`, pega el contenido de [`supabase/email-templates/confirm-signup.html`](../supabase/email-templates/confirm-signup.html).
-6. Prueba un registro, confirma el correo y luego prueba `Reenviar enlace`. No uses tracking de enlaces en Resend para estos mensajes, porque puede modificar el enlace de confirmación.
+6. Para usar el diseño Droska al restablecer contraseña, pega [`supabase/email-templates/reset-password.html`](../supabase/email-templates/reset-password.html) en **Reset password**.
+7. Prueba un registro, confirma el correo y luego prueba `Reenviar enlace` y `Recuperar contraseña`. No uses tracking de enlaces en Resend para estos mensajes, porque puede modificar el enlace de confirmación.
 
 La API key no debe ir en el frontend, en `.env` con prefijo `VITE_`, ni en el repositorio. Supabase la guarda en la configuración SMTP; los correos de pedidos siguen usando los secretos de Edge Functions documentados en el README.
 

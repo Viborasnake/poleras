@@ -231,16 +231,21 @@ export async function sendOrderEmail(to: string, name: string, orderId: string, 
   return { sent: true, id: payload?.id }
 }
 
+export function buildAdminOrderNotice(orderId: string, kind: string, customer: string, siteUrl: string, details: OrderEmailDetails = {}) {
+  const subject = `${kind} · Pedido #${orderId}`
+  const message = `${kind} de ${customer}. Revisa el pedido #${orderId} en Administración.`
+  const summary = orderDetails(details)
+  return { subject, text: `${message}${summary.text ? `\n\n${summary.text}` : ''}\n\n${siteUrl}/admin#pedidos`, html: `<!doctype html><html lang="es"><body style="margin:0;background:#F7F4EF;color:#262920;font-family:Arial,Helvetica,sans-serif;padding:24px"><main style="max-width:600px;margin:auto;background:#FFFDFA;border:1px solid #DEDAD1;border-radius:18px;padding:30px"><p style="margin:0 0 8px;color:#B52D6B;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase">PEDIDO #${escapeHtml(orderId)}</p><h1 style="margin:0 0 14px;font-size:28px;line-height:1.15">${escapeHtml(kind)}</h1><p style="margin:0;color:#56564F;line-height:1.6">${escapeHtml(message)}</p>${summary.html}<a href="${escapeHtml(siteUrl)}/admin#pedidos" style="display:inline-block;margin-top:22px;padding:13px 18px;border-radius:999px;background:#262920;color:#fff;text-decoration:none;font-weight:700">Abrir pedido</a></main></body></html>` }
+}
+
 export async function sendAdminOrderNotice(orderId: string, kind: string, customer: string, details: OrderEmailDetails = {}) {
   const settings = await adminNotificationSettings()
   if (!settings.enabled) return { sent: false, reason: 'admin_notifications_disabled' }
   const apiKey = Deno.env.get('RESEND_API_KEY'), from = Deno.env.get('RESEND_FROM_EMAIL'), to = settings.recipient_email || Deno.env.get('ADMIN_ORDER_EMAIL')
   if (!apiKey || !from || !to) return { sent: false, reason: 'admin_email_not_configured' }
   const siteUrl = String(Deno.env.get('SITE_URL') || '').replace(/\/$/, '')
-  const subject = `${kind} · Pedido #${orderId}`
-  const message = `${kind} de ${customer}. Revisa el pedido #${orderId} en Administración.`
-  const summary = orderDetails(details)
-  const response = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to: [to], subject, text: `${message}${summary.text ? `\n\n${summary.text}` : ''}\n\n${siteUrl}/admin#pedidos`, html: `<!doctype html><html lang="es"><body style="margin:0;background:#F7F4EF;color:#262920;font-family:Arial,Helvetica,sans-serif;padding:24px"><main style="max-width:600px;margin:auto;background:#FFFDFA;border:1px solid #DEDAD1;border-radius:18px;padding:30px"><p style="margin:0 0 8px;color:#B52D6B;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase">PEDIDO #${escapeHtml(orderId)}</p><h1 style="margin:0 0 14px;font-size:28px;line-height:1.15">${escapeHtml(kind)}</h1><p style="margin:0;color:#56564F;line-height:1.6">${escapeHtml(message)}</p>${summary.html}<a href="${escapeHtml(siteUrl)}/admin#pedidos" style="display:inline-block;margin-top:22px;padding:13px 18px;border-radius:999px;background:#262920;color:#fff;text-decoration:none;font-weight:700">Abrir pedido</a></main></body></html>` }) })
+  const email = buildAdminOrderNotice(orderId, kind, customer, siteUrl, details)
+  const response = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to: [to], ...email }) })
   if (!response.ok) throw new Error('No se pudo avisar al administrador.')
   return { sent: true }
 }

@@ -1,0 +1,17 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ds-surface-page); color: var(--ds-text-primary); font: 15px/1.45 var(--ds-font-body); }
+main { max-width: 780px; margin: auto; padding: clamp(16px, 4vw, 30px); }
+header { margin-bottom: 18px; }
+h1, h2, p { margin: 0; }
+h1, h2 { font-family: var(--ds-font-display); line-height: 1.2; }
+h1 { font-size: clamp(24px, 4vw, 36px); }
+header p { margin-top: 6px; color: var(--ds-text-secondary); }
+label { display: block; margin-bottom: 5px; font-weight: 700; }
+select { width: 100%; min-height: 44px; padding: 8px 10px; background: var(--ds-surface-raised); color: var(--ds-text-primary); border: 1px solid var(--ds-border-control); border-radius: var(--ds-radius-control); font: inherit; }
+select:focus-visible { outline: 3px solid var(--ds-focus-ring); outline-offset: 2px; }
+.email-preview-card { margin-top: 15px; overflow: hidden; background: var(--ds-surface-raised); border: 1px solid var(--ds-border-subtle); border-radius: var(--ds-radius-control); }
+.email-preview-subject { padding: 13px 16px; }
+.email-preview-subject span { display: block; font-weight: 700; font-size: 13px; }
+h2 { margin-top: 3px; font-size: 19px; overflow-wrap: anywhere; }
+#email-source { padding: 0 16px 12px; font-size: 14px; }
+iframe { display: block; width: 100%; min-height: 260px; border: 0; border-top: 1px solid var(--ds-border-subtle); }
