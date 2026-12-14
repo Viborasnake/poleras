@@ -25,7 +25,7 @@ import './pet-collection.css';
 import './dialog-motion.js';
 import './gift-card-entry.js';
 import {cartGiftCredit,setCartGiftCredit} from './gift-cart-credit.js';
-import {supabase,SUPABASE_URL,initialStoreSettings,localSignOutOptions,useDropWall} from './storefront-runtime.js';
+import {supabase,SUPABASE_URL,initialStoreSettings,localSignOutOptions,accountAuthCallback,useDropWall} from './storefront-runtime.js';
 import { applyStoreSettings, defaultStoreSettings } from './store-settings.js';
 import { authErrorMessage } from './auth-messages.js';
 import {authWithCaptcha,requestCaptchaToken,signInAnonymouslyWithCaptcha} from './auth-captcha.js';
@@ -413,7 +413,7 @@ dropHeroSearch=mountDropHeroSearch(document.querySelector('.drop-intro-aside'),{
 searchButton.addEventListener('click',()=>dropHeroSearch.open());
 
 }
-document.body.insertAdjacentHTML('beforeend',`<dialog id="account-modal" class="commerce-modal"><div class="commerce-head"><div><span class="eyebrow">TU ESPACIO</span><h2 id="account-title">Bienvenida a droska.</h2></div><button type="button" class="commerce-close close-button ds-icon-button" data-commerce-close aria-label="Cerrar"><span aria-hidden="true"></span></button></div><div id="account-content"></div></dialog><dialog id="cart-modal" class="commerce-modal cart-drawer"><div class="commerce-head"><div><span class="eyebrow">TU PEDIDO</span><h2>Carro de compras</h2></div><button type="button" class="commerce-close close-button ds-icon-button" data-commerce-close aria-label="Cerrar"><span aria-hidden="true"></span></button></div><div id="cart-content"></div></dialog>`);
+document.body.insertAdjacentHTML('beforeend',`<dialog id="account-modal" class="commerce-modal" aria-labelledby="account-title"><div class="commerce-head"><div><span class="eyebrow">TU ESPACIO</span><h2 id="account-title" tabindex="-1">Bienvenida a droska.</h2></div><button type="button" class="commerce-close close-button ds-icon-button" data-commerce-close aria-label="Cerrar"><span aria-hidden="true"></span></button></div><div id="account-content"></div></dialog><dialog id="cart-modal" class="commerce-modal cart-drawer"><div class="commerce-head"><div><span class="eyebrow">TU PEDIDO</span><h2>Carro de compras</h2></div><button type="button" class="commerce-close close-button ds-icon-button" data-commerce-close aria-label="Cerrar"><span aria-hidden="true"></span></button></div><div id="cart-content"></div></dialog>`);
 const accountModal=document.querySelector('#account-modal'),cartModal=document.querySelector('#cart-modal'),paymentModal=document.querySelector('#payment-modal');
 let checkoutOpening=false,paymentSubmitting=false,preparedCheckoutUrl='',preparedCheckoutTotal=0;
 paymentModal.addEventListener('cancel',event=>{if(paymentSubmitting)event.preventDefault()});
@@ -609,6 +609,18 @@ async function saveAccountData(event){
 }
 function renderAccountDashboard(section='orders'){document.querySelector('#account-title').textContent=`Hola, ${account.name.split(' ')[0]}.`;document.querySelector('#account-content').innerHTML=accountDashboardShell(section);bindAccountDashboard();if(section==='data'){stopAccountOrdersWatch();renderAccountData()}else renderAccountOrders()}
 function renderAccount(mode='login',pendingEmail=''){
+ if(mode==='confirmed'&&account){
+  const title=document.querySelector('#account-title');
+  title.textContent='¡Correo confirmado!';
+  document.querySelector('#account-content').innerHTML=`<section class="account-confirmation">
+   <span class="account-confirmation-icon" aria-hidden="true">✓</span>
+   <p>Tu cuenta Droska ya está activa.</p>
+  </section><div class="account-confirmation-actions">
+   <button type="button" class="button dark commerce-wide ds-cta" id="confirmed-account">Ir a mi cuenta</button>
+  </div>`;
+  document.querySelector('#confirmed-account').onclick=()=>{renderAccount('orders');title.focus()};
+  return;
+ }
  if(mode==='forgot'){document.querySelector('#account-title').textContent='Recupera tu contraseña.';document.querySelector('#account-content').innerHTML=`<p class="commerce-copy">Te enviaremos un enlace seguro para crear una contraseña nueva.</p><form id="password-recovery-form" class="account-form"><label>Email<input class="ds-field" name="email" required type="email" autocomplete="email" placeholder="tu@email.com" value="${safe(pendingEmail||state.email)}"></label><button class="button dark commerce-wide ds-cta" type="submit">Enviar enlace</button></form><button type="button" class="commerce-switch" id="account-switch">Volver a iniciar sesión</button><small class="commerce-note">Por seguridad, el enlace tendrá una vigencia limitada.</small>`;document.querySelector('#account-switch').onclick=()=>renderAccount('login');document.querySelector('#password-recovery-form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,email=String(new FormData(form).get('email')).trim(),submit=form.querySelector('[type="submit"]');submit.disabled=true;submit.textContent='Enviando…';const {error}=await authWithCaptcha(captchaToken=>supabase.auth.resetPasswordForEmail(email,{redirectTo:`${AUTH_REDIRECT_URL}/?panel=account`,captchaToken}));submit.disabled=false;submit.textContent='Enviar enlace';if(error)return toast(authErrorMessage(error),'error');state.email=state.email||email;document.querySelector('#account-title').textContent='Revisa tu correo.';document.querySelector('#account-content').innerHTML=`<p class="commerce-copy">Si existe una cuenta para <strong>${safe(email)}</strong>, recibirás un enlace para cambiar tu contraseña.</p><button type="button" class="button dark commerce-wide ds-cta" id="recovery-back">Volver a ingresar</button>`;document.querySelector('#recovery-back').onclick=()=>renderAccount('login',email)};return}
  if(mode==='update-password'){document.querySelector('#account-title').textContent='Crea una contraseña nueva.';document.querySelector('#account-content').innerHTML='<p class="commerce-copy">Elige una contraseña de al menos 6 caracteres.</p><form id="password-update-form" class="account-form"><label>Nueva contraseña<input class="ds-field" name="password" required type="password" minlength="6" autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><button class="button dark commerce-wide ds-cta" type="submit">Guardar contraseña</button></form>';document.querySelector('#password-update-form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,password=String(new FormData(form).get('password')),submit=form.querySelector('[type="submit"]');submit.disabled=true;submit.textContent='Guardando…';const {error}=await supabase.auth.updateUser({password});submit.disabled=false;submit.textContent='Guardar contraseña';if(error)return toast(error.message);toast('Contraseña actualizada.');accountModal.close();};return}
  if(account){renderAccountDashboard(mode==='data'?'data':'orders');return}
@@ -905,9 +917,33 @@ async function openPaymentConfirmation(){
  }).catch(()=>{if(transferInput?.isConnected)transferHelp.textContent='No pudimos comprobar esta opción. Usa Mercado Pago por ahora.'});
  const submit=target.querySelector('#continue-to-payment'),methods=[...target.querySelectorAll('[name="payment-method"]')];const syncMethod=()=>{if(paymentSubmitting)return;const selected=target.querySelector('[name="payment-method"]:checked')?.value==='transfer';target.querySelectorAll('.payment-method').forEach(method=>method.classList.toggle('is-selected',method.querySelector('input')?.checked));submit.textContent=selected?'Solicitar pago por transferencia':preparedCheckoutUrl?`Confirmar ${money(preparedCheckoutTotal)} e ir a Mercado Pago`:'Continuar a Mercado Pago'};methods.forEach(method=>method.onchange=syncMethod);submit.onclick=()=>{if(paymentSubmitting)return;if(target.querySelector('[name="payment-method"]:checked')?.value==='transfer')return submitTransferOrder();if(preparedCheckoutUrl){setPaymentLoading(true,'Abriendo Mercado Pago…','Te estamos llevando al sitio seguro de pago.');window.location.assign(preparedCheckoutUrl);return}return openMercadoPagoCheckout()};
 }
-accountButton.onclick=()=>{renderAccount(account?'orders':'register');accountModal.showModal()};headerLogoutButton.onclick=event=>signOutAccount(event.currentTarget);cartButton.onclick=()=>{renderCart();cartModal.showModal()};document.querySelectorAll('[data-commerce-close]').forEach(button=>button.onclick=()=>button.closest('#cart-modal')?closeCartDrawer():button.closest('dialog').close());accountModal.addEventListener('close',()=>{stopAccountOrdersWatch();if(!account)resumeCheckoutAfterAuth=false});updateCommerceNav();supabase.auth.getUser().then(({data})=>{account=accountFromUser(data.user);updateCommerceNav()});supabase.auth.onAuthStateChange((event,session)=>{const nextAccount=accountFromUser(session?.user);if(account?.id!==nextAccount?.id)state.cloudSaved={front:false,back:false};account=nextAccount;updateCommerceNav();if(event==='PASSWORD_RECOVERY'){renderAccount('update-password');if(!accountModal.open)accountModal.showModal()}});
-const requestedCommercePanel=new URLSearchParams(location.search).get('panel');if(requestedCommercePanel==='account'||requestedCommercePanel==='cart'){const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('panel');history.replaceState(null,'',`${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);queueMicrotask(()=>requestedCommercePanel==='account'?accountButton.click():cartButton.click())}
-if(expiredConfirmationLink()){clearExpiredConfirmationLink();queueMicrotask(()=>{renderAccount('expired',state.email);accountModal.showModal()})}
+accountButton.onclick=()=>{renderAccount(account?'orders':'register');accountModal.showModal()};headerLogoutButton.onclick=event=>signOutAccount(event.currentTarget);cartButton.onclick=()=>{renderCart();cartModal.showModal()};document.querySelectorAll('[data-commerce-close]').forEach(button=>button.onclick=()=>button.closest('#cart-modal')?closeCartDrawer():button.closest('dialog').close());accountModal.addEventListener('close',()=>{stopAccountOrdersWatch();if(!account)resumeCheckoutAfterAuth=false});updateCommerceNav();supabase.auth.getUser().then(({data})=>{account=accountFromUser(data.user);updateCommerceNav()});supabase.auth.onAuthStateChange((event,session)=>{const nextAccount=accountFromUser(session?.user);if(account?.id!==nextAccount?.id)state.cloudSaved={front:false,back:false};account=nextAccount;updateCommerceNav();if(event==='PASSWORD_RECOVERY'&&accountAuthCallback?.type!=='recovery'){renderAccount('update-password');if(!accountModal.open)accountModal.showModal()}});
+const commerceUrl=new URL(location.href);
+const requestedCommercePanel=commerceUrl.searchParams.get('panel');
+if(requestedCommercePanel==='account'||requestedCommercePanel==='cart'){
+ commerceUrl.searchParams.delete('panel');
+ history.replaceState(null,'',commerceUrl);
+}
+if(expiredConfirmationLink()){
+ clearExpiredConfirmationLink();
+ queueMicrotask(()=>{renderAccount('expired',state.email);accountModal.showModal()});
+}else if(accountAuthCallback){
+ const {type,result}=accountAuthCallback;
+ result.then(user=>{
+  if(user){account=accountFromUser(user);updateCommerceNav()}
+  else if(location.hash===commerceUrl.hash&&commerceUrl.hash){
+   const cleanUrl=new URL(location.href);
+   cleanUrl.hash='';
+   history.replaceState(null,'',cleanUrl);
+  }
+  const mode=type==='recovery'?'update-password':'confirmed';
+  renderAccount(user?mode:'login');
+  if(!accountModal.open)accountModal.showModal();
+  queueMicrotask(()=>document.querySelector('#account-title').focus());
+ });
+}else if(requestedCommercePanel==='account'||requestedCommercePanel==='cart'){
+ queueMicrotask(()=>requestedCommercePanel==='account'?accountButton.click():cartButton.click());
+}
 document.querySelectorAll('.garment-meta > span').forEach(el=>el.textContent='Elige en el estudio');
 document.querySelector('.price-note')?.remove();
 document.querySelector('.how')?.remove();
