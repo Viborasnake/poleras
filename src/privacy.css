@@ -1,0 +1,99 @@
+@import './design-system.css';
+
+.privacy-page {
+  margin: 0;
+  background: var(--ds-surface-page);
+  color: var(--ds-text-primary);
+  font: 1rem/1.65 var(--ds-font-body);
+}
+
+.privacy-header {
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.privacy-header-inner,
+.privacy-content {
+  width: min(100% - 2.5rem, 46rem);
+  margin-inline: auto;
+}
+
+.privacy-header-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-block: 0.75rem;
+}
+
+.privacy-wordmark {
+  font: 700 1.75rem/1 var(--ds-font-display);
+  letter-spacing: -0.05em;
+}
+
+.privacy-header a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+
+.privacy-content {
+  padding-block: clamp(2.5rem, 7vw, 4.5rem);
+}
+
+.privacy-content h1,
+.privacy-content h2 {
+  font-family: var(--ds-font-display);
+  line-height: 1.13;
+}
+
+.privacy-content h1 {
+  margin: 0;
+  font-size: clamp(2.2rem, 6vw, 4rem);
+  letter-spacing: -0.045em;
+}
+
+.privacy-content h2 {
+  margin: 0;
+  font-size: clamp(1.3rem, 3vw, 1.65rem);
+}
+
+.privacy-content .privacy-version {
+  margin-block: 0.75rem 1.5rem;
+  color: var(--ds-text-secondary);
+  font-size: 0.9rem;
+}
+
+.privacy-content section {
+  margin-top: 2rem;
+  border-top: 1px solid var(--ds-border-subtle);
+  padding-top: 1.5rem;
+}
+
+.privacy-content p,
+.privacy-content ul {
+  margin-block: 0.75rem 0;
+}
+
+.privacy-content ul {
+  padding-inline-start: 1.25rem;
+}
+
+.privacy-content li + li {
+  margin-top: 0.5rem;
+}
+
+.privacy-page a {
+  color: var(--ds-color-link);
+  font-weight: 700;
+  text-underline-offset: 0.16em;
+}
+
+.privacy-page a:hover {
+  color: var(--ds-color-link-hover);
+}
+
+.privacy-page a:focus-visible {
+  outline: 3px solid var(--ds-focus-ring);
+  outline-offset: var(--ds-focus-offset-control);
+}
