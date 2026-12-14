@@ -20,6 +20,8 @@ import {sizeGuideReferences} from './size-guide-reference.js';
 import './design-system.css';
 import './style.css';
 import './account-dashboard.css';
+import './storefront-oauth.css';
+import {cleanStorefrontOAuthUrl,storefrontOAuthProviders} from './storefront-oauth.js';
 import {accountDashboardShell,accountEmpty,accountGiftMarkup,accountIcon,accountSectionMarkup,accountSections,filterAccountOrders} from './account-dashboard.js';
 import './accessibility.css';
 import './drop-wall.css';
@@ -27,7 +29,7 @@ import './pet-collection.css';
 import './dialog-motion.js';
 import './gift-card-entry.js';
 import {cartGiftCredit,setCartGiftCredit} from './gift-cart-credit.js';
-import {supabase,SUPABASE_URL,initialStoreSettings,localSignOutOptions,accountAuthCallback,useDropWall} from './storefront-runtime.js';
+import {supabase,SUPABASE_URL,initialStoreSettings,localSignOutOptions,accountAuthCallback,loadStorefrontOAuthProviders,startStorefrontOAuth,useDropWall} from './storefront-runtime.js';
 import { applyStoreSettings, defaultStoreSettings } from './store-settings.js';
 import { authErrorMessage } from './auth-messages.js';
 import {authWithCaptcha,requestCaptchaToken,signInAnonymouslyWithCaptcha} from './auth-captcha.js';
@@ -913,6 +915,73 @@ function renderAccountDashboard(section='orders'){
  content.querySelector('#logout-account').onclick=event=>signOutAccount(event.currentTarget);
  showAccountSection(section);
 }
+function storefrontOAuthMarkup(){
+ return `<p class="account-social-status" data-oauth-feedback role="alert" hidden></p>
+ <div class="account-social" role="group" aria-label="Accesos con Google y Apple" ${import.meta.env.DEV?'':'hidden'}>
+  ${Object.entries(storefrontOAuthProviders).map(([provider,name])=>`<button type="button" data-storefront-oauth="${provider}" disabled>
+   <span class="account-social-logo"><img src="/auth-${provider}.png" alt="" width="36" height="36"></span>
+   Continuar con ${name}
+  </button>`).join('')}
+  <p class="account-social-status" data-oauth-availability role="status">Consultando opciones de acceso…</p>
+  <span class="account-social-divider">o con tu correo</span>
+ </div>`;
+}
+
+function showStorefrontOAuthFeedback(message){
+ const feedback=accountModal.querySelector('[data-oauth-feedback]');
+ if(feedback){feedback.textContent=message;feedback.hidden=!message}
+}
+
+function bindStorefrontOAuth(){
+ const group=accountModal.querySelector('.account-social');
+ const controls=[...group.querySelectorAll('[data-storefront-oauth]')];
+ const status=group.querySelector('[data-oauth-availability]');
+ let enabled=[];
+ let starting=false;
+ function syncControls(){
+  controls.forEach(button=>{
+   const available=enabled.includes(button.dataset.storefrontOauth);
+   button.hidden=!import.meta.env.DEV&&!available;
+   button.disabled=starting||!available;
+  });
+ }
+ void loadStorefrontOAuthProviders().then(providers=>{
+  if(!group.isConnected)return;
+  enabled=providers;
+  syncControls();
+  group.hidden=!import.meta.env.DEV&&!providers.length;
+  status.hidden=!import.meta.env.DEV||providers.length===controls.length;
+  status.textContent=providers.length?'También puedes continuar con tu correo.':'El acceso con correo está disponible.';
+ }).catch(()=>{
+  if(group.isConnected)status.textContent='Puedes usar tu correo mientras volvemos a consultar Google y Apple.';
+ });
+
+ controls.forEach(button=>button.onclick=async()=>{
+  const provider=button.dataset.storefrontOauth;
+  if(starting||!enabled.includes(provider))return;
+  starting=true;
+  syncControls();
+  showStorefrontOAuthFeedback('');
+  status.hidden=false;
+  status.textContent=`Abriendo ${storefrontOAuthProviders[provider]}…`;
+  const reset=()=>{
+   if(!group.isConnected)return;
+   starting=false;
+   syncControls();
+   status.hidden=true;
+  };
+  window.addEventListener('pageshow',reset,{once:true});
+  try{
+   await startStorefrontOAuth(provider,AUTH_ACCOUNT_REDIRECT,resumeCheckoutAfterAuth?'checkout':'account');
+  }catch(error){
+   window.removeEventListener('pageshow',reset);
+   if(!group.isConnected)return;
+   reset();
+   showStorefrontOAuthFeedback(error.message);
+   button.focus();
+  }
+ });
+}
 function renderAccount(mode='login',pendingEmail=''){
  if(mode==='confirmed'&&account){
   const title=document.querySelector('#account-title');
@@ -937,7 +1006,8 @@ function renderAccount(mode='login',pendingEmail=''){
   return;
  }
  if(mode==='confirm'){document.querySelector('#account-title').textContent='Revisa tu correo.';document.querySelector('#account-content').innerHTML=`<section class="account-confirmation" aria-label="Confirmación de cuenta"><span class="account-confirmation-icon" aria-hidden="true">✓</span><p>Para activar tu cuenta, abre el enlace que enviamos a:</p><strong class="account-confirmation-email">${safe(pendingEmail)}</strong><small>El enlace vence por seguridad. Revisa también tu carpeta de spam.</small></section><div class="account-confirmation-actions"><button type="button" class="button dark commerce-wide ds-cta" id="resend-confirmation">Reenviar enlace</button><button type="button" class="commerce-switch" id="account-switch">Ya confirmé mi cuenta · Ingresar</button></div>`;document.querySelector('#account-switch').onclick=()=>renderAccount('login');document.querySelector('#resend-confirmation').onclick=async event=>{const button=event.currentTarget;button.disabled=true;button.textContent='Enviando…';const {error}=await authWithCaptcha(captchaToken=>supabase.auth.resend({type:'signup',email:pendingEmail,options:{emailRedirectTo:AUTH_ACCOUNT_REDIRECT,captchaToken}}));button.disabled=false;button.textContent='Reenviar enlace';if(error)return toast(authErrorMessage(error),'error');toast('Te enviamos un nuevo enlace de confirmación.');return};return}
- const isRegister=mode==='register',suggestedName=[state.firstName,state.lastName].filter(Boolean).join(' ');document.querySelector('#account-title').textContent=isRegister?'Crea tu cuenta.':'Qué bueno verte.';document.querySelector('#account-content').innerHTML=`<p class="commerce-copy">${isRegister?'Tus datos de contacto y despacho quedarán precargados para tu próxima compra.':'Ingresa para recuperar tus datos y avanzar más rápido.'}</p><form id="account-form" class="account-form">${isRegister?`<label>Nombre completo<input class="ds-field" name="name" required autocomplete="name" placeholder="Cómo te llamas" value="${safe(suggestedName)}"></label>`:''}<label>Email<input class="ds-field" name="email" required type="email" autocomplete="email" placeholder="tu@email.com" value="${safe(state.email)}"></label><label>Contraseña<input class="ds-field" name="password" required type="password" minlength="6" autocomplete="${isRegister?'new-password':'current-password'}" placeholder="Mínimo 6 caracteres"></label>${isRegister?'':'<button type="button" class="account-forgot" id="account-forgot">Olvidé mi contraseña</button>'}<button class="button dark commerce-wide ds-cta" type="submit">${isRegister?'Crear mi cuenta':'Ingresar'}</button></form><button type="button" class="commerce-switch" id="account-switch">${isRegister?'Ya tengo cuenta · Ingresar':'¿Primera vez por aquí? · Crear cuenta'}</button>`;
+ const isRegister=mode==='register',suggestedName=[state.firstName,state.lastName].filter(Boolean).join(' ');document.querySelector('#account-title').textContent=isRegister?'Crea tu cuenta.':'Qué bueno verte.';document.querySelector('#account-content').innerHTML=`<p class="commerce-copy">${isRegister?'Tus datos de contacto y despacho quedarán precargados para tu próxima compra.':'Ingresa para recuperar tus datos y avanzar más rápido.'}</p>${storefrontOAuthMarkup()}<form id="account-form" class="account-form">${isRegister?`<label>Nombre completo<input class="ds-field" name="name" required autocomplete="name" placeholder="Cómo te llamas" value="${safe(suggestedName)}"></label>`:''}<label>Email<input class="ds-field" name="email" required type="email" autocomplete="email" placeholder="tu@email.com" value="${safe(state.email)}"></label><label>Contraseña<input class="ds-field" name="password" required type="password" minlength="6" autocomplete="${isRegister?'new-password':'current-password'}" placeholder="Mínimo 6 caracteres"></label>${isRegister?'':'<button type="button" class="account-forgot" id="account-forgot">Olvidé mi contraseña</button>'}<button class="button dark commerce-wide ds-cta" type="submit">${isRegister?'Crear mi cuenta':'Ingresar'}</button></form><button type="button" class="commerce-switch" id="account-switch">${isRegister?'Ya tengo cuenta · Ingresar':'¿Primera vez por aquí? · Crear cuenta'}</button>`;
+ bindStorefrontOAuth();
  document.querySelector('#account-switch').onclick=()=>renderAccount(isRegister?'login':'register');
  document.querySelector('#account-forgot')?.addEventListener('click',()=>renderAccount('forgot',document.querySelector('#account-form [name="email"]')?.value));
  document.querySelector('#account-form').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,data=new FormData(form),email=String(data.get('email')).trim(),password=String(data.get('password')),name=isRegister?String(data.get('name')).trim():'';const submit=form.querySelector('[type="submit"]');submit.disabled=true;submit.textContent='Un momento…';const customerProfile={phone:state.phone,region:state.region,commune:state.commune,address:state.address,address_extra:state.addressExtra,delivery_notes:state.deliveryNotes};const result=isRegister?await authWithCaptcha(captchaToken=>supabase.auth.signUp({email,password,options:{data:{full_name:name,customer_profile:customerProfile},emailRedirectTo:AUTH_ACCOUNT_REDIRECT,captchaToken}})):await authWithCaptcha(captchaToken=>supabase.auth.signInWithPassword({email,password,options:{captchaToken}}));submit.disabled=false;submit.textContent=isRegister?'Crear mi cuenta':'Ingresar';if(result.error){console.error('Supabase Auth error',result.error);return toast(authErrorMessage(result.error),'error')}state.email=state.email||email;if(isRegister&&name)state.firstName=state.firstName||name.split(' ')[0];if(!result.data.session){renderAccount('confirm',email);return}account=accountFromUser(result.data.user);state.checkoutAsGuest=false;await claimOrdersToAccount();await hydrateCheckoutFromProfile();updateCommerceNav();accountModal.close();toast(`Listo, ${account.name.split(' ')[0]}. Tu sesión está activa.`);if(resumeCheckoutAfterAuth){resumeCheckoutAfterAuth=false;beginCheckout();return}if(studio.open&&state.step===3)renderStep();if(resumeIdeaAfterAuth){resumeIdeaAfterAuth=false;openStudio('ready')}};
@@ -1227,14 +1297,34 @@ const commerceUrl=new URL(location.href);
 const requestedCommercePanel=commerceUrl.searchParams.get('panel');
 if(requestedCommercePanel==='account'||requestedCommercePanel==='cart'){
  commerceUrl.searchParams.delete('panel');
+ if(accountAuthCallback?.type==='oauth')cleanStorefrontOAuthUrl(commerceUrl);
  history.replaceState(null,'',commerceUrl);
 }
 if(expiredConfirmationLink()){
  clearExpiredConfirmationLink();
  queueMicrotask(()=>{renderAccount('expired',state.email);accountModal.showModal()});
 }else if(accountAuthCallback){
- const {type,result}=accountAuthCallback;
- result.then(user=>{
+ const {type,result,intent,cancelled}=accountAuthCallback;
+ result.then(async user=>{
+  if(type==='oauth'){
+   if(user){
+    account=accountFromUser(user);
+    updateCommerceNav();
+    if(intent==='checkout'&&cart.length){
+     await Promise.all([refreshCatalog(),loadProductPrices()]);
+     await beginCheckout();
+     if(!studio.open)cartButton.click();
+     return;
+    }
+    renderAccount('orders');
+   }else{
+    renderAccount('login');
+    showStorefrontOAuthFeedback(cancelled?'El inicio de sesión se canceló. Puedes intentarlo de nuevo.':'No pudimos completar el inicio de sesión. Vuelve a intentarlo desde esta pestaña.');
+   }
+   if(!accountModal.open)accountModal.showModal();
+   queueMicrotask(()=>document.querySelector('#account-title').focus());
+   return;
+  }
   if(user){account=accountFromUser(user);updateCommerceNav()}
   else if(location.hash===commerceUrl.hash&&commerceUrl.hash){
    const cleanUrl=new URL(location.href);

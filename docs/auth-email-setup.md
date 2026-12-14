@@ -27,3 +27,10 @@ Usaremos Resend, igual que para los correos de estado de pedidos. Su plan gratui
 
 La API key no debe ir en el frontend, en `.env` con prefijo `VITE_`, ni en el repositorio. Supabase la guarda en la configuración SMTP; los correos de pedidos siguen usando los secretos de Edge Functions documentados en el README.
 
+## Acceso con Google y Apple
+
+La tienda consulta qué proveedores están habilitados y muestra sus botones en producción cuando Supabase los publica como disponibles. El retorno de la tienda usa PKCE y vuelve a la cuenta o al checkout desde la misma pestaña.
+
+- En [Supabase Auth → Providers](https://supabase.com/dashboard/project/dgndcklmmnnxyqfmnckh/auth/providers), habilita cada proveedor después de ingresar sus credenciales. El callback que Google y Apple llaman es `https://dgndcklmmnnxyqfmnckh.supabase.co/auth/v1/callback`. En la lista de redirecciones de Supabase, conserva `https://droska.frontbook.cl/?panel=account` y autoriza el equivalente del entorno local que uses para probar. [Redirecciones de Supabase](https://supabase.com/docs/guides/auth/redirect-urls)
+- En Google Auth Platform, crea un cliente OAuth de tipo aplicación web, registra `https://droska.frontbook.cl` como origen y añade el callback de Supabase como URI autorizada. Guarda el Client ID y el Client Secret en el proveedor Google de Supabase. [Configuración de Google en Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+- En Apple Developer, habilita Sign in with Apple en el App ID, crea el Services ID web, registra el dominio y el callback del proyecto Supabase, y configura el Services ID y el client secret firmado en Supabase. Renueva ese client secret antes de su vencimiento, con un máximo de seis meses. Conserva la clave privada en el gestor de secretos del equipo. [Configuración de Apple en Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-apple)
