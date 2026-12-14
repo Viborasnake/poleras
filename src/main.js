@@ -19,6 +19,8 @@ import {createProductSizeCatalog,productSizeLabel,sortProductSizes} from './prod
 import {sizeGuideReferences} from './size-guide-reference.js';
 import './design-system.css';
 import './style.css';
+import './account-dashboard.css';
+import {accountDashboardShell,accountEmpty,accountGiftMarkup,accountIcon,accountSectionMarkup,accountSections,filterAccountOrders} from './account-dashboard.js';
 import './accessibility.css';
 import './drop-wall.css';
 import './pet-collection.css';
@@ -491,13 +493,12 @@ document.addEventListener('click',event=>{
  (async()=>{try{state.customIdea=fields[0].value.trim();state.customName=fields[1].value.trim();state.customEmail=fields[2].value.trim();state.customPhone=fields[3].value.trim();const order=await createWhatsAppOrder({requestType:'creative',idea:state.customIdea,details:'El cliente adjuntará sus referencias directamente en WhatsApp.',customer:{name:state.customName,email:state.customEmail,phone:state.customPhone}});const message=buildWhatsAppPurchaseMessage({purchaseType:'personalized',productName:'Diseño personalizado',designName:state.catalogDesignName,personalization:[state.customIdea,'Adjuntaré mis imágenes de referencia en este chat.',`Solicitud #${order.orderId}`].filter(Boolean).join(' · '),customer:{name:state.customName,email:state.customEmail,phone:state.customPhone}}),url=whatsappPurchaseUrl(storefrontSettings.whatsapp_number,message);showWhatsAppReceipt({url,popup,orderId:order.orderId,contents:['Tu idea de diseño',`A nombre de ${state.customName}`,'Tus datos de contacto'],pendingAttachments:'tus imágenes de referencia si tienes'});}catch(error){popup?.close();showCommerceReceipt(unconfirmedRequestFeedback(error.message))}finally{button.innerHTML='Solicitar por WhatsApp <span aria-hidden="true">→</span>';release()}})()
 },true);
 const accountDate=value=>new Intl.DateTimeFormat('es-CL',{day:'numeric',month:'short',year:'numeric'}).format(new Date(value));
-function accountDashboardShell(active){return `<div class="account-welcome"><span class="account-initial large">${safe(account.name).slice(0,1).toUpperCase()}</span><div><strong>${safe(account.name)}</strong><small>${safe(account.email)}</small></div></div><nav class="account-sections" aria-label="Secciones de mi cuenta"><button type="button" class="${active==='orders'?'active':''}" data-account-section="orders" ${active==='orders'?'aria-current="page"':''}>Mis pedidos</button><button type="button" class="${active==='data'?'active':''}" data-account-section="data" ${active==='data'?'aria-current="page"':''}>Mis datos</button></nav><div class="account-panel" id="account-panel" aria-live="polite"><div class="account-loading"><span></span>Cargando…</div></div><button type="button" class="account-logout" id="logout-account" aria-label="Cerrar sesión de ${safe(account.email)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5M14 8l4 4-4 4M9 12h9"/></svg><span><strong>Cerrar sesión</strong><small>Salir de esta cuenta en este dispositivo</small></span></button>`}
 async function signOutAccount(button){button.disabled=true;const {error}=await supabase.auth.signOut(localSignOutOptions);button.disabled=false;if(error)return toast(error.message,'error');account=null;updateCommerceNav();if(accountModal.open)renderAccount('register');toast('Sesión cerrada.')}
-function bindAccountDashboard(){document.querySelectorAll('[data-account-section]').forEach(button=>button.onclick=()=>renderAccountDashboard(button.dataset.accountSection));document.querySelector('#logout-account').onclick=event=>signOutAccount(event.currentTarget)}
 async function accountOrders(){
- let {data,error}=await supabase.from('orders').select('id,source,price_snapshot,request_type,request_details,quote_message,quoted_total_clp,status,total_clp,shipping_clp,created_at,shipping_address,payment_confirmed_at,payment_confirmed_by,payment_instructions,payment_transfer_notice_at,archived_at,payments(provider,status,provider_payment_id),order_items(id,name_snapshot,print_sides,print_configuration,quantity,line_total_clp),order_status_history(id,status,note,created_at)').eq('user_id',account.id).order('created_at',{ascending:false});
- if(error){const fallback=await supabase.from('orders').select('id,source,price_snapshot,request_type,request_details,quote_message,quoted_total_clp,status,total_clp,shipping_clp,created_at,shipping_address,payment_confirmed_at,payment_confirmed_by,payment_instructions,payments(provider,status,provider_payment_id),order_items(id,name_snapshot,print_sides,print_configuration,quantity,line_total_clp),order_status_history(id,status,note,created_at)').eq('user_id',account.id).order('created_at',{ascending:false});data=fallback.data;error=fallback.error;(data||[]).forEach(order=>{order.payment_transfer_notice_supported=false})}else{(data||[]).forEach(order=>{order.payment_transfer_notice_supported=true})}
- const local=readLocal(LOCAL_DEMO_ORDERS_KEY,[]).filter(order=>String(order.shipping_address?.customer?.email||'').toLowerCase()===account.email.toLowerCase());
+ const {id,email}=account;
+ let {data,error}=await supabase.from('orders').select('id,source,price_snapshot,request_type,request_details,quote_message,quoted_total_clp,status,total_clp,shipping_clp,created_at,shipping_address,payment_confirmed_at,payment_confirmed_by,payment_instructions,payment_transfer_notice_at,archived_at,payments(provider,status,provider_payment_id),order_items(id,name_snapshot,print_sides,print_configuration,quantity,line_total_clp),order_status_history(id,status,note,created_at)').eq('user_id',id).order('created_at',{ascending:false});
+ if(error){const fallback=await supabase.from('orders').select('id,source,price_snapshot,request_type,request_details,quote_message,quoted_total_clp,status,total_clp,shipping_clp,created_at,shipping_address,payment_confirmed_at,payment_confirmed_by,payment_instructions,payments(provider,status,provider_payment_id),order_items(id,name_snapshot,print_sides,print_configuration,quantity,line_total_clp),order_status_history(id,status,note,created_at)').eq('user_id',id).order('created_at',{ascending:false});data=fallback.data;error=fallback.error;(data||[]).forEach(order=>{order.payment_transfer_notice_supported=false})}else{(data||[]).forEach(order=>{order.payment_transfer_notice_supported=true})}
+ const local=readLocal(LOCAL_DEMO_ORDERS_KEY,[]).filter(order=>String(order.shipping_address?.customer?.email||'').toLowerCase()===email.toLowerCase());
  if(error&&local.length===0)throw error;
  const visibleOrders=[...(data||[])].map(order=>{const paid=orderPaymentState(order)==='paid';const blockedUntilPayment=!paid&&['in_production','ready','ready_for_pickup','shipped','delivered'].includes(order.status);return blockedUntilPayment?{...order,status:'paid',payment_pending_confirmation:true,order_status_history:(order.order_status_history||[]).filter(item=>['draft','submitted','quoted','awaiting_deposit','deposit_paid','paid'].includes(item.status))}:order});
  return [...local,...visibleOrders].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
@@ -571,18 +572,187 @@ document.addEventListener('click',async event=>{
   window.location.assign(data.initPoint);
  }catch(error){button.disabled=false;button.textContent=method==='transfer'?'Transferencia bancaria':'Mercado Pago';showCommerceReceipt({title:'No pudimos iniciar el pago de la cotización',reference:`Solicitud #${button.dataset.payCreative}`,message:error.message,nextStep:'Actualiza «Mis pedidos» para revisar el estado de la cotización y las opciones de pago disponibles.',tone:'error'})}
 });
-function orderStepper(order){if(order.archived_at)return '<div class="account-order-archived-note">Pedido archivado · solo lectura</div>';const steps=orderSteps(order),current=orderProgressIndex(order.status,order);return `<ol class="order-progress${order.status==='cancelled'?' is-cancelled':''}" style="--order-step-count:${steps.length}" aria-label="Avance del pedido">${steps.map((step,index)=>`<li class="${index<current?'complete':index===current?'current':''}"><span aria-hidden="true">${index<current?'✓':String(index+1).padStart(2,'0')}</span><strong>${safe(step.label)}</strong></li>`).join('')}</ol>${accountOrderPaymentMarkup(order)}`}
-function stopAccountOrdersWatch(){if(accountOrdersChannel){supabase.removeChannel(accountOrdersChannel);accountOrdersChannel=null}}
-function watchAccountOrders(){stopAccountOrdersWatch();if(!account)return;accountOrdersChannel=supabase.channel(`account-orders-${account.id}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'orders',filter:`user_id=eq.${account.id}`},()=>{if(accountModal.open&&document.querySelector('[data-account-section="orders"].active'))renderAccountOrders()}).subscribe()}
-async function renderAccountOrders(){
- const panel=document.querySelector('#account-panel');
- try{const orders=await accountOrders();if(!panel)return;if(!orders.length){panel.innerHTML='<section class="account-empty"><span class="account-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/></svg></span><strong>Aún no tienes pedidos.</strong><p>Cuando completes una compra podrás seguir su estado desde aquí.</p><button type="button" class="button dark" id="account-start-order">Explorar diseños</button></section>';document.querySelector('#account-start-order').onclick=()=>{accountModal.close();location.hash='catalogo'};watchAccountOrders();return}
- let creativeTransferAvailable=false;
- if(orders.some(order=>order.request_type==='creative'&&['quoted','awaiting_deposit'].includes(order.status))){
-  try{const {data,error}=await supabase.functions.invoke('create-payment-preference',{method:'GET'});creativeTransferAvailable=!error&&data?.bankTransferAvailable===true}catch{}
+function orderStepper(order){
+ if(order.archived_at)return '<div class="account-order-archived-note">Pedido archivado · solo lectura</div>';
+ const steps=orderSteps(order);
+ const current=orderProgressIndex(order.status,order);
+ return `<ol class="order-progress" style="--order-step-count:${steps.length}" aria-label="Avance del pedido">
+  ${steps.map((step,index)=>`<li class="${index<current?'complete':index===current?'current':''}" ${index===current?'aria-current="step"':''}>
+   <span aria-hidden="true">${index<current?'✓':index+1}</span>
+   <strong>${safe(step.label)}</strong>
+  </li>`).join('')}
+ </ol>${accountOrderPaymentMarkup(order)}`;
+}
+
+function stopAccountOrdersWatch(){
+ if(accountOrdersChannel){supabase.removeChannel(accountOrdersChannel);accountOrdersChannel=null}
+}
+
+function watchAccountOrders(){
+ if(!account||accountOrdersChannel)return;
+ accountOrdersChannel=supabase.channel(`account-orders-${account.id}`)
+  .on('postgres_changes',{event:'UPDATE',schema:'public',table:'orders',filter:`user_id=eq.${account.id}`},()=>{
+   if(accountModal.open)void renderAccountOrders();
+  }).subscribe();
+}
+
+function accountOrderQuote(order,paymentState,creativeTransferAvailable){
+ const hasQuote=order.status!=='submitted';
+ const canPay=hasQuote&&!order.archived_at&&paymentState==='unpaid'&&!hasPendingMercadoPagoCharge(order)&&!order.payment_instructions?.transfer;
+ const canTransfer=creativeTransferAvailable&&!order.payments?.some(payment=>payment.provider==='mercado_pago'&&payment.status==='pending');
+ const heading=order.status==='quoted'?'Tu propuesta está lista':
+  order.status==='awaiting_deposit'?(paymentState==='review'?'Pago en revisión':'Pago pendiente'):'Estamos revisando tu idea';
+ const message=hasQuote?order.quote_message||'Revisa la cotización.':order.request_details||'Te contactaremos con una propuesta.';
+ return `<section class="account-creative-quote">
+  <strong>${heading}</strong><p>${safe(message)}</p>
+  ${canPay?`<div class="account-creative-methods" role="group" aria-label="Elige cómo pagar la cotización">
+   <button type="button" class="button dark" data-pay-creative="${safe(order.id)}" data-payment-method="mercado_pago">Mercado Pago · ${money(order.quoted_total_clp)}</button>
+   ${canTransfer?`<button type="button" class="button dark" data-pay-creative="${safe(order.id)}" data-payment-method="transfer">Transferencia bancaria</button>`:''}
+  </div><small>Confirma que el detalle incluya la entrega acordada antes de pagar.</small>`:''}
+  ${accountOrderPaymentMarkup(order)}
+ </section>`;
+}
+
+function accountOrderCard(order,creativeTransferAvailable,expanded){
+ const followUp=accountOrderFollowUp(order);
+ const paymentState=orderPaymentState(order);
+ const creative=order.request_type==='creative';
+ const showQuote=creative&&['submitted','quoted','awaiting_deposit'].includes(order.status);
+ const title=creative?'Solicitud':'Pedido';
+ const status=order.archived_at?'Archivado':orderStatusLabel(order.status,order);
+ const history=[...order.order_status_history||[]].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+
+ return `<article data-account-order="${safe(order.id)}" class="account-order${order.archived_at?' is-archived':''}">
+  <div><span>${accountIcon('orders')}${title} #${safe(order.id)}${order.price_snapshot?.flow_type==='mixed'?' · Pedido combinado':''}</span>
+   <strong>${creative&&order.status==='submitted'?'Por cotizar':money(order.total_clp)}</strong>
+  </div>
+  <div>
+   <div class="account-order-states">
+    <span class="account-order-status">${safe(status)}</span>
+    <span class="account-payment-badge is-${paymentState}">${paymentStateLabels[paymentState]}</span>
+   </div>
+   <time datetime="${safe(order.created_at)}">${safe(accountDate(order.created_at))}</time>
+  </div>
+  ${showQuote?accountOrderQuote(order,paymentState,creativeTransferAvailable):orderStepper(order)}
+  ${followUp?`<p>${safe(followUp)}</p>`:''}
+  <p>${creative?'Solicitud de diseño personalizado':safe(orderDestination(order))} · ${safe(orderTypeLabel(order))}</p>
+  <details ${expanded?'open':''}>
+   <summary>Ver detalle e historial <b aria-hidden="true">+</b></summary>
+   <div>${(order.order_items||[]).map(item=>`<span>
+    <span><strong>${safe(item.name_snapshot)}</strong><small>${safe(printConfigurationLabel(item.print_configuration,item.print_sides))} · ${item.quantity} ${item.quantity===1?'unidad':'unidades'}</small></span>
+    <b>${money(item.line_total_clp)}</b>
+   </span>`).join('')||'<small>Sin productos asociados.</small>'}</div>
+   ${history.length?`<ul class="account-order-history">${history.map(item=>`<li>
+    <strong>${safe(orderStatusLabel(item.status,order))}</strong>
+    <time datetime="${safe(item.created_at)}">${safe(accountDate(item.created_at))}</time>
+   </li>`).join('')}</ul>`:''}
+  </details>
+  ${accountOrderHelp(order)}
+ </article>`;
+}
+let accountOrderView=null;
+
+function mountAccountOrders(panel){
+ panel.innerHTML=`<div class="account-toolbar">
+  <div class="account-toolbar-top">
+   <label class="account-search"><span>${accountIcon('search')}Buscar pedidos</span><input type="search" placeholder="Número o nombre del producto"></label>
+   <button type="button" class="account-action" id="account-refresh-orders">${accountIcon('refresh')}Actualizar</button>
+  </div>
+  <div class="account-filter" role="group" aria-label="Filtrar pedidos">
+   <button type="button" data-orders-filter="all" aria-pressed="true">Todos</button>
+   <button type="button" data-orders-filter="current" aria-pressed="false">En curso</button>
+   <button type="button" data-orders-filter="history" aria-pressed="false">Historial</button>
+  </div>
+ </div><div class="account-order-results"><div class="account-loading"><span></span>Cargando pedidos…</div></div>`;
+ const view={
+  panel,results:panel.querySelector('.account-order-results'),search:panel.querySelector('input'),
+  refresh:panel.querySelector('#account-refresh-orders'),filter:'all',orders:null,request:0,expanded:new Set(),
+ };
+ accountOrderView=view;
+ view.search.oninput=()=>{if(view.orders)renderAccountOrderResults(view)};
+ view.refresh.onclick=()=>renderAccountOrders();
+ panel.querySelectorAll('[data-orders-filter]').forEach(button=>button.onclick=()=>{
+  view.filter=button.dataset.ordersFilter;
+  for(const option of panel.querySelectorAll('[data-orders-filter]'))option.setAttribute('aria-pressed',String(option===button));
+  if(view.orders)renderAccountOrderResults(view);
+ });
+ void renderAccountOrders();
+}
+
+function announceAccount(message){
+ const status=document.querySelector('#account-content .account-announcement');
+ if(status)status.textContent=message;
+}
+
+function accountOrderHelp(order){
+ const reference=`${order.request_type==='creative'?'solicitud':'pedido'} #${order.id}`;
+ const message=`Hola, necesito ayuda con mi ${reference} de Droska.`;
+ const whatsapp=storefrontSettings.whatsapp_number;
+ const email=storefrontSettings.support_email;
+ const href=whatsapp?whatsappPurchaseUrl(whatsapp,message):email?`mailto:${email}?subject=${encodeURIComponent(message)}`:'';
+ if(!href)return '';
+ return `<div class="account-actions"><a class="account-action" href="${safe(href)}" ${whatsapp?'target="_blank" rel="noopener"':''}>
+  ${accountIcon('help')}Pedir ayuda<span class="account-announcement"> con ${safe(reference)}</span>
+ </a></div>`;
+}
+
+function renderAccountOrderResults(view){
+ const focused=document.activeElement;
+ const focusedOrder=focused?.closest('[data-account-order]');
+ const ref=view.results.contains(focusedOrder)?focusedOrder.dataset.accountOrder:'';
+ const focusedLink=focused?.getAttribute('href');
+ for(const element of view.results.querySelectorAll('[data-account-order]')){
+  if(element.querySelector('details').open)view.expanded.add(element.dataset.accountOrder);
+  else view.expanded.delete(element.dataset.accountOrder);
  }
- panel.innerHTML=`<div class="account-orders-head"><span>Tus pedidos se actualizan automáticamente.</span><button type="button" id="account-refresh-orders">Actualizar</button></div><div class="account-orders">${orders.map(order=>{const followUp=accountOrderFollowUp(order),paymentState=orderPaymentState(order);return `<article class="account-order${order.archived_at?' is-archived':''}"><div><span>Pedido #${safe(order.id)}${order.price_snapshot?.flow_type==='mixed'?' · Pedido combinado':''}</span><strong>${order.request_type==='creative'&&order.status==='submitted'?'Por cotizar':money(order.total_clp)}</strong></div><div><div class="account-order-states"><span class="account-order-status">${order.archived_at?'Archivado':safe(orderStatusLabel(order.status))}</span><span class="account-payment-badge is-${paymentState}">${paymentStateLabels[paymentState]}</span></div><time datetime="${safe(order.created_at)}">${safe(accountDate(order.created_at))}</time></div>${order.request_type==='creative'&&['submitted','quoted','awaiting_deposit'].includes(order.status)?`<section class="account-creative-quote"><strong>${order.status==='quoted'?'Tu propuesta está lista':order.status==='awaiting_deposit'?(paymentState==='review'?'Pago en revisión':'Pago pendiente'):'Estamos revisando tu idea'}</strong><p>${safe(['quoted','awaiting_deposit'].includes(order.status)?order.quote_message||'Revisa la cotización.':order.request_details||'Te contactaremos con una propuesta.')}</p>${['quoted','awaiting_deposit'].includes(order.status)&&!order.archived_at&&paymentState==='unpaid'&&!hasPendingMercadoPagoCharge(order)&&!order.payment_instructions?.transfer?`<div class="account-creative-methods" role="group" aria-label="Elige cómo pagar la cotización"><button type="button" class="button dark" data-pay-creative="${safe(order.id)}" data-payment-method="mercado_pago">Mercado Pago · ${money(order.quoted_total_clp)}</button>${creativeTransferAvailable&&!order.payments?.some(payment=>payment.provider==='mercado_pago'&&payment.status==='pending')?`<button type="button" class="button dark" data-pay-creative="${safe(order.id)}" data-payment-method="transfer">Transferencia bancaria</button>`:''}</div>${creativeTransferAvailable?`<small>${safe(BANK_TRANSFER_POLICY)}</small>`:''}<small>Confirma que el detalle incluya la entrega acordada antes de pagar.</small>`:''}${accountOrderPaymentMarkup(order)}</section>`:orderStepper(order)}${followUp?`<p>${safe(followUp)}</p>`:''}<p>${order.request_type==='creative'?'Solicitud de diseño personalizado':safe(orderDestination(order))} · ${safe(orderTypeLabel(order))}</p><details><summary>Ver detalle e historial <b>+</b></summary><div>${(order.order_items||[]).map(item=>`<span><span><strong>${safe(item.name_snapshot)}</strong><small>${safe(printConfigurationLabel(item.print_configuration,item.print_sides))} · ${item.quantity} ${item.quantity===1?'unidad':'unidades'}</small></span><b>${money(item.line_total_clp)}</b></span>`).join('')||'<small>Sin productos asociados.</small>'}</div>${(order.order_status_history||[]).length?`<ul class="account-order-history">${[...order.order_status_history].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).map(item=>`<li><span>${safe(orderStatusLabel(item.status))}</span><time datetime="${safe(item.created_at)}">${safe(accountDate(item.created_at))}</time></li>`).join('')}</ul>`:''}</details></article>`}).join('')}</div>`;document.querySelector('#account-refresh-orders').onclick=renderAccountOrders;watchAccountOrders()}
- catch(error){console.error(error);if(panel){panel.innerHTML='<section class="account-empty error"><strong>No pudimos cargar tus pedidos.</strong><p>Revisa tu conexión y vuelve a intentarlo.</p><button type="button" class="button dark" id="retry-account-orders">Reintentar</button></section>';panel.querySelector('#retry-account-orders').onclick=renderAccountOrders}}
+ const orders=filterAccountOrders(view.orders,view.filter,view.search.value);
+ if(!view.orders.length){
+  view.results.innerHTML=accountEmpty('orders','Aún no tienes pedidos.','Cuando hagas una compra, podrás seguirla desde aquí.',
+    '<button type="button" class="account-action" id="account-start-order">Explorar diseños</button>');
+  view.results.querySelector('#account-start-order').onclick=()=>{accountModal.close();location.hash='catalogo'};
+ }else if(!orders.length){
+  view.results.innerHTML=accountEmpty('search','No encontramos pedidos.','Prueba con otro número o nombre de producto, o cambia el filtro.');
+ }else{
+  view.results.innerHTML=`<div class="account-orders">${orders.map(order=>accountOrderCard(order,view.creativeTransferAvailable,view.expanded.has(String(order.id)))).join('')}</div>`;
+ }
+ announceAccount(`${orders.length} ${orders.length===1?'pedido encontrado':'pedidos encontrados'}`);
+ if(ref){
+  const updated=[...view.results.querySelectorAll('[data-account-order]')].find(element=>element.dataset.accountOrder===ref);
+  const link=focusedLink&&[...updated?.querySelectorAll('a')||[]].find(element=>element.getAttribute('href')===focusedLink);
+  (link||updated?.querySelector('summary')||view.refresh).focus({preventScroll:true});
+ }
+}
+
+async function renderAccountOrders(){
+ const view=accountOrderView;
+ if(!view?.panel.isConnected||!account)return;
+ const {panel,refresh}=view,request=++view.request;
+ const current=()=>accountOrderView===view&&panel.isConnected&&request===view.request;
+ refresh.disabled=true;
+ panel.setAttribute('aria-busy','true');
+ try{
+  const orders=await accountOrders();
+  let creativeTransferAvailable=false;
+  if(orders.some(order=>order.request_type==='creative'&&['quoted','awaiting_deposit'].includes(order.status))){
+   try{const {data,error}=await supabase.functions.invoke('create-payment-preference',{method:'GET'});creativeTransferAvailable=!error&&data?.bankTransferAvailable===true}catch{}
+  }
+  if(!current())return;
+  view.orders=orders;
+  view.creativeTransferAvailable=creativeTransferAvailable;
+  renderAccountOrderResults(view);
+  if(accountModal.open&&!accountOrdersChannel)watchAccountOrders();
+ }catch(error){
+  if(!current())return;
+  console.error(error);
+  if(view.orders)announceAccount('No pudimos actualizar tus pedidos. Intenta nuevamente.');
+  else{
+   view.results.innerHTML=accountEmpty('orders','No pudimos cargar tus pedidos.','Revisa tu conexión y vuelve a intentarlo.',
+    '<button type="button" class="account-action" id="retry-account-orders">Reintentar</button>');
+   view.results.querySelector('#retry-account-orders').onclick=()=>renderAccountOrders();
+  }
+ }finally{
+  if(current()){refresh.disabled=false;panel.removeAttribute('aria-busy')}
+ }
 }
 async function accountProfile(){
  const fields='id,full_name,phone,region,commune,address,address_extra,delivery_notes';
@@ -596,9 +766,9 @@ let accountDataDisclosure=null;
 async function renderAccountData(){
  accountDataDisclosure?.destroy();accountDataDisclosure=null;
  const panel=document.querySelector('#account-panel');
- try{const profile=await accountProfile();if(!panel)return;panel.innerHTML=`<form class="account-data-form" id="account-data-form"><fieldset><legend>Información</legend><label>Nombre completo<input class="ds-field" name="full_name" autocomplete="name" required value="${safe(profile.full_name)}"></label><div class="account-email-field"><span class="account-field-label">Email de acceso</span><div class="account-readonly-value" aria-label="Email de acceso: ${safe(account.email)}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>${safe(account.email)}</span></div><small>Este correo identifica tu cuenta y no se puede cambiar aquí.</small></div><label>Teléfono${phoneFieldHtml('account-phone',profile.phone,'phone')}</label></fieldset><fieldset><legend>Dirección de despacho</legend><label>Región${regionFilterHtml(profile.region,'account-region')}</label><label>Comuna<input class="ds-field" name="commune" autocomplete="address-level2" value="${safe(profile.commune)}"></label><label>Dirección<input class="ds-field" name="address" autocomplete="street-address" value="${safe(profile.address)}"></label><label>Depto., casa u oficina <span>Opcional</span><input class="ds-field" name="address_extra" autocomplete="address-line2" value="${safe(profile.address_extra)}"></label><label>Indicaciones <span>Opcional</span><textarea class="ds-field" name="delivery_notes">${safe(profile.delivery_notes)}</textarea></label></fieldset><button class="button dark commerce-wide" type="submit">Guardar mis datos</button></form>`;
+ try{const profile=await accountProfile();if(!panel?.isConnected)return;panel.innerHTML=`<form class="account-data-form" id="account-data-form"><fieldset><legend>Información</legend><label>Nombre completo<input class="ds-field" name="full_name" autocomplete="name" required value="${safe(profile.full_name)}"></label><div class="account-email-field"><span class="account-field-label">Email de acceso</span><div class="account-readonly-value" aria-label="Email de acceso: ${safe(account.email)}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>${safe(account.email)}</span></div><small>Este correo identifica tu cuenta y no se puede cambiar aquí.</small></div><label>Teléfono${phoneFieldHtml('account-phone',profile.phone,'phone')}</label></fieldset><fieldset><legend>Dirección de despacho</legend><label>Región${regionFilterHtml(profile.region,'account-region')}</label><label>Comuna<input class="ds-field" name="commune" autocomplete="address-level2" value="${safe(profile.commune)}"></label><label>Dirección<input class="ds-field" name="address" autocomplete="street-address" value="${safe(profile.address)}"></label><label>Depto., casa u oficina <span>Opcional</span><input class="ds-field" name="address_extra" autocomplete="address-line2" value="${safe(profile.address_extra)}"></label><label>Indicaciones <span>Opcional</span><textarea class="ds-field" name="delivery_notes">${safe(profile.delivery_notes)}</textarea></label></fieldset><button class="button dark commerce-wide" type="submit">Guardar mis datos</button></form>`;
  const phone=panel.querySelector('#account-phone');if(phone)phone.oninput=()=>{phone.value=formatChilePhoneLocal(phone.value)};const form=panel.querySelector('#account-data-form');accountDataDisclosure=mountAccountDataDisclosure({form,regions:chileRegions,communesForRegion,samePlace});setupRegionFilter(panel.querySelector('#account-region'),(value,committed)=>{if(committed)form.elements.region.dispatchEvent(new Event('change',{bubbles:true}))});form.onsubmit=async event=>{if(!accountDataDisclosure.guardSubmit(event))return;try{await saveAccountData(event)}catch(error){console.error(error);toast('No pudimos guardar tus datos. Intenta nuevamente.','error')}finally{const button=form.querySelector('[type="submit"]');button.textContent='Guardar mis datos';accountDataDisclosure?.setBusy(false)}}}
- catch(error){console.error(error);if(panel)panel.innerHTML='<section class="account-empty error"><strong>No pudimos cargar tus datos.</strong><p>Intenta nuevamente en unos minutos.</p></section>'}
+ catch(error){console.error(error);if(panel?.isConnected)panel.innerHTML='<section class="account-empty error"><strong>No pudimos cargar tus datos.</strong><p>Intenta nuevamente en unos minutos.</p></section>'}
 }
 async function saveAccountData(event){
  event.preventDefault();const form=event.currentTarget,button=form.querySelector('[type="submit"]'),values=accountDataDisclosure.serialize(),payload={full_name:String(values.get('full_name')).trim(),phone:fullChilePhone(values.get('phone')),region:String(values.get('region')).trim(),commune:String(values.get('commune')).trim(),address:String(values.get('address')).trim(),address_extra:String(values.get('address_extra')).trim(),delivery_notes:String(values.get('delivery_notes')).trim(),updated_at:new Date().toISOString()};accountDataDisclosure.setBusy(true);button.disabled=true;button.textContent='Guardando…';
@@ -607,7 +777,142 @@ async function saveAccountData(event){
  const {error:metadataError}=await supabase.auth.updateUser({data:{full_name:payload.full_name,customer_profile:{phone:payload.phone,region:payload.region,commune:payload.commune,address:payload.address,address_extra:payload.address_extra,delivery_notes:payload.delivery_notes}}});button.disabled=false;button.textContent='Guardar mis datos';if(error||metadataError)return toast('No pudimos guardar tus datos. Intenta nuevamente.','error');
  account.name=payload.full_name||account.name;const parts=payload.full_name.split(/\s+/).filter(Boolean);account.givenName=parts[0]||account.givenName;Object.assign(state,{firstName:parts[0]||'',lastName:parts.slice(1).join(' '),name:payload.full_name,phone:payload.phone,region:payload.region,commune:payload.commune,address:payload.address,addressExtra:payload.address_extra,deliveryNotes:payload.delivery_notes});storeCustomerDetails();updateCommerceNav();toast('Tus datos quedaron guardados.');renderAccountDashboard('data')
 }
-function renderAccountDashboard(section='orders'){document.querySelector('#account-title').textContent=`Hola, ${account.name.split(' ')[0]}.`;document.querySelector('#account-content').innerHTML=accountDashboardShell(section);bindAccountDashboard();if(section==='data'){stopAccountOrdersWatch();renderAccountData()}else renderAccountOrders()}
+function mountAccountCoupons(panel){
+ const credit=cartGiftCredit();
+ const userId=account.id;
+ panel.innerHTML=`<div class="account-coupon-panel">
+  <section class="account-coupon-tools">
+   <h4>¿Recibiste un código?</h4>
+   <p class="account-compact-copy">${credit?'Tienes una gift card de '+money(credit.value)+' precargada en el carro.':'Consulta el monto de una gift card y agrégala al carro. Los cupones de descuento se ingresan al pagar.'}</p>
+   <div class="account-actions">
+    <a class="account-action" href="#gift-card" data-gift-path="activate">${accountIcon('coupons')}Consultar gift card</a>
+    <a class="account-action" href="#gift-card" data-gift-path="create">${accountIcon('gift')}Crear gift card</a>
+    ${credit||cart.length?`<button type="button" class="account-action" data-account-open-cart>${accountIcon('cart')}Ver carro</button>`:''}
+   </div>
+  </section>
+  <h4>Gift cards que compraste</h4>
+  <div class="account-gift-list" aria-busy="true"><div class="account-loading"><span></span>Cargando gift cards…</div></div>
+  <p id="account-gift-feedback" class="account-compact-copy" role="status" hidden></p>
+  <button type="button" class="account-action" id="account-more-gifts" hidden>Ver más</button>
+  <section id="account-coupon-history" hidden></section>
+ </div>`;
+ const list=panel.querySelector('.account-gift-list');
+ const feedback=panel.querySelector('#account-gift-feedback');
+ const more=panel.querySelector('#account-more-gifts');
+ let offset=0;
+ let count=0;
+ const notify=message=>{feedback.hidden=!message;feedback.textContent=message};
+ async function load(){
+  if(more.disabled)return;
+  more.disabled=true;
+  list.setAttribute('aria-busy','true');
+  try{
+   const {data,error}=await supabase.functions.invoke('gift-cards',{body:{action:'account',offset}});
+   if(error||!Array.isArray(data?.cards))throw new Error(await paymentFunctionError(error,'No pudimos cargar tus gift cards. Intenta nuevamente.'));
+   if(!panel.isConnected)return;
+   if(!count)list.replaceChildren();
+   list.insertAdjacentHTML('beforeend',data.cards.map(gift=>accountGiftMarkup(gift,money,safe)).join(''));
+   count+=data.cards.length;
+   const next=data.nextOffset;
+   more.hidden=next==null;
+   more.textContent='Ver más';
+   if(!count&&next==null)list.innerHTML=accountEmpty('gift','Aún no tienes compras de gift cards.','Las gift cards pagadas con el correo de tu cuenta aparecerán aquí.');
+   if(next!=null)offset=next;
+   notify('');
+  }catch(error){
+   if(!panel.isConnected)return;
+   if(!count)list.innerHTML=accountEmpty('gift','No pudimos cargar tus gift cards.','Intenta nuevamente para consultar tus compras.');
+   else notify(error.message);
+   more.hidden=false;
+   more.textContent='Reintentar';
+  }finally{
+   if(panel.isConnected){list.removeAttribute('aria-busy');more.disabled=false}
+  }
+ }
+ more.onclick=load;
+ panel.querySelector('[data-account-open-cart]')?.addEventListener('click',()=>cartButton.click());
+ list.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-copy-gift],[data-use-gift]');
+  if(!button||button.disabled)return;
+  if(button.dataset.copyGift){
+   try{
+    await navigator.clipboard.writeText(button.dataset.copyGift);
+    if(panel.isConnected){
+     const icon=button.querySelector('svg');
+     button.replaceChildren(icon,'Código copiado');
+     announceAccount('Código de gift card copiado.');
+    }
+   }catch{
+    const code=button.closest('article').querySelector('code');
+    const range=document.createRange();
+    range.selectNodeContents(code);
+    const selection=window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    announceAccount('Código seleccionado. Usa el comando de copiar de tu dispositivo.');
+   }
+   return;
+  }
+  button.disabled=true;
+  notify('');
+  try{
+   const {data,error}=await supabase.functions.invoke('gift-cards',{body:{action:'lookup',code:button.dataset.useGift}});
+   if(error||!data?.code)throw new Error(await paymentFunctionError(error,'La gift card no está disponible. Intenta nuevamente.'));
+   if(!panel.isConnected||account?.id!==userId)return;
+   setCartGiftCredit({...data,accountId:userId});
+   cartButton.click();
+  }catch(error){
+   if(panel.isConnected)notify(error.message)
+  }finally{button.disabled=false}
+ });
+ void load();
+ void loadAccountCouponHistory(panel,userId);
+}
+
+async function loadAccountCouponHistory(panel,userId){
+ const {data,error}=await supabase.from('orders').select('id,coupon_code')
+  .eq('user_id',userId).not('coupon_code','is',null).neq('status','draft')
+  .order('created_at',{ascending:false}).limit(10);
+ if(error||!panel.isConnected||!data?.length)return;
+ const history=panel.querySelector('#account-coupon-history');
+ history.innerHTML=`<h4>Códigos en tus pedidos recientes</h4><ul class="account-coupon-history">${data.map(order=>`<li>
+  <code>${safe(order.coupon_code)}</code><small>Pedido #${safe(order.id)}</small>
+ </li>`).join('')}</ul>`;
+ history.hidden=false;
+}
+function showAccountSection(section){
+ const workspace=document.querySelector('#account-content .account-workspace');
+ if(!workspace||!Object.hasOwn(accountSections,section))return;
+ const navigation=workspace.querySelector('.account-sections');
+ if(navigation.querySelector('.active')?.dataset.accountSection===section)return;
+ stopAccountOrdersWatch();
+ accountDataDisclosure?.destroy();
+ accountDataDisclosure=null;
+ accountOrderView=null;
+ for(const button of navigation.querySelectorAll('[data-account-section]')){
+  const active=button.dataset.accountSection===section;
+  button.classList.toggle('active',active);
+  if(active)button.setAttribute('aria-current','page');
+  else button.removeAttribute('aria-current');
+ }
+ const main=workspace.querySelector('.account-workspace-main');
+ main.innerHTML=accountSectionMarkup(section);
+ document.querySelector('#account-content').scrollTop=0;
+ const panel=main.querySelector('#account-panel');
+ if(section==='data'){
+  panel.innerHTML='<div class="account-loading"><span></span>Cargando tus datos…</div>';
+  void renderAccountData();
+ }else if(section==='coupons')mountAccountCoupons(panel);
+ else mountAccountOrders(panel);
+}
+function renderAccountDashboard(section='orders'){
+ const content=document.querySelector('#account-content');
+ document.querySelector('#account-title').textContent=`Hola, ${account.givenName||account.name.split(' ')[0]}.`;
+ content.innerHTML=accountDashboardShell(account,safe);
+ content.querySelectorAll('[data-account-section]').forEach(button=>button.onclick=()=>showAccountSection(button.dataset.accountSection));
+ content.querySelector('#logout-account').onclick=event=>signOutAccount(event.currentTarget);
+ showAccountSection(section);
+}
 function renderAccount(mode='login',pendingEmail=''){
  if(mode==='confirmed'&&account){
   const title=document.querySelector('#account-title');
@@ -623,7 +928,7 @@ function renderAccount(mode='login',pendingEmail=''){
  }
  if(mode==='forgot'){document.querySelector('#account-title').textContent='Recupera tu contraseña.';document.querySelector('#account-content').innerHTML=`<p class="commerce-copy">Te enviaremos un enlace seguro para crear una contraseña nueva.</p><form id="password-recovery-form" class="account-form"><label>Email<input class="ds-field" name="email" required type="email" autocomplete="email" placeholder="tu@email.com" value="${safe(pendingEmail||state.email)}"></label><button class="button dark commerce-wide ds-cta" type="submit">Enviar enlace</button></form><button type="button" class="commerce-switch" id="account-switch">Volver a iniciar sesión</button><small class="commerce-note">Por seguridad, el enlace tendrá una vigencia limitada.</small>`;document.querySelector('#account-switch').onclick=()=>renderAccount('login');document.querySelector('#password-recovery-form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,email=String(new FormData(form).get('email')).trim(),submit=form.querySelector('[type="submit"]');submit.disabled=true;submit.textContent='Enviando…';const {error}=await authWithCaptcha(captchaToken=>supabase.auth.resetPasswordForEmail(email,{redirectTo:`${AUTH_REDIRECT_URL}/?panel=account`,captchaToken}));submit.disabled=false;submit.textContent='Enviar enlace';if(error)return toast(authErrorMessage(error),'error');state.email=state.email||email;document.querySelector('#account-title').textContent='Revisa tu correo.';document.querySelector('#account-content').innerHTML=`<p class="commerce-copy">Si existe una cuenta para <strong>${safe(email)}</strong>, recibirás un enlace para cambiar tu contraseña.</p><button type="button" class="button dark commerce-wide ds-cta" id="recovery-back">Volver a ingresar</button>`;document.querySelector('#recovery-back').onclick=()=>renderAccount('login',email)};return}
  if(mode==='update-password'){document.querySelector('#account-title').textContent='Crea una contraseña nueva.';document.querySelector('#account-content').innerHTML='<p class="commerce-copy">Elige una contraseña de al menos 6 caracteres.</p><form id="password-update-form" class="account-form"><label>Nueva contraseña<input class="ds-field" name="password" required type="password" minlength="6" autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label><button class="button dark commerce-wide ds-cta" type="submit">Guardar contraseña</button></form>';document.querySelector('#password-update-form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,password=String(new FormData(form).get('password')),submit=form.querySelector('[type="submit"]');submit.disabled=true;submit.textContent='Guardando…';const {error}=await supabase.auth.updateUser({password});submit.disabled=false;submit.textContent='Guardar contraseña';if(error)return toast(error.message);toast('Contraseña actualizada.');accountModal.close();};return}
- if(account){renderAccountDashboard(mode==='data'?'data':'orders');return}
+ if(account){renderAccountDashboard(Object.hasOwn(accountSections,mode)?mode:'orders');return}
  if(mode==='expired'){
   document.querySelector('#account-title').textContent='Tu enlace venció.';
   document.querySelector('#account-content').innerHTML=`<section class="account-confirmation account-expired" aria-labelledby="expired-confirmation-title"><span class="account-confirmation-icon" aria-hidden="true">!</span><h3 id="expired-confirmation-title">No necesitas crear otra cuenta.</h3><p>El enlace de confirmación caducó por seguridad. Escribe el correo con el que te registraste y te enviaremos uno nuevo.</p><form id="expired-confirmation-form" class="account-form"><label for="expired-confirmation-email">Email<input id="expired-confirmation-email" class="ds-field" name="email" required type="email" autocomplete="email" placeholder="tu@email.com" value="${safe(pendingEmail||state.email)}"></label><button type="submit" class="button dark commerce-wide ds-cta">Enviar nuevo enlace</button></form><small>Si no lo encuentras, revisa también tu carpeta de spam.</small></section><button type="button" class="commerce-switch" id="account-switch">Volver a iniciar sesión</button>`;
@@ -917,7 +1222,7 @@ async function openPaymentConfirmation(){
  }).catch(()=>{if(transferInput?.isConnected)transferHelp.textContent='No pudimos comprobar esta opción. Usa Mercado Pago por ahora.'});
  const submit=target.querySelector('#continue-to-payment'),methods=[...target.querySelectorAll('[name="payment-method"]')];const syncMethod=()=>{if(paymentSubmitting)return;const selected=target.querySelector('[name="payment-method"]:checked')?.value==='transfer';target.querySelectorAll('.payment-method').forEach(method=>method.classList.toggle('is-selected',method.querySelector('input')?.checked));submit.textContent=selected?'Solicitar pago por transferencia':preparedCheckoutUrl?`Confirmar ${money(preparedCheckoutTotal)} e ir a Mercado Pago`:'Continuar a Mercado Pago'};methods.forEach(method=>method.onchange=syncMethod);submit.onclick=()=>{if(paymentSubmitting)return;if(target.querySelector('[name="payment-method"]:checked')?.value==='transfer')return submitTransferOrder();if(preparedCheckoutUrl){setPaymentLoading(true,'Abriendo Mercado Pago…','Te estamos llevando al sitio seguro de pago.');window.location.assign(preparedCheckoutUrl);return}return openMercadoPagoCheckout()};
 }
-accountButton.onclick=()=>{renderAccount(account?'orders':'register');accountModal.showModal()};headerLogoutButton.onclick=event=>signOutAccount(event.currentTarget);cartButton.onclick=()=>{renderCart();cartModal.showModal()};document.querySelectorAll('[data-commerce-close]').forEach(button=>button.onclick=()=>button.closest('#cart-modal')?closeCartDrawer():button.closest('dialog').close());accountModal.addEventListener('close',()=>{stopAccountOrdersWatch();if(!account)resumeCheckoutAfterAuth=false});updateCommerceNav();supabase.auth.getUser().then(({data})=>{account=accountFromUser(data.user);updateCommerceNav()});supabase.auth.onAuthStateChange((event,session)=>{const nextAccount=accountFromUser(session?.user);if(account?.id!==nextAccount?.id)state.cloudSaved={front:false,back:false};account=nextAccount;updateCommerceNav();if(event==='PASSWORD_RECOVERY'&&accountAuthCallback?.type!=='recovery'){renderAccount('update-password');if(!accountModal.open)accountModal.showModal()}});
+accountButton.onclick=()=>{renderAccount(account?'orders':'register');accountModal.showModal()};headerLogoutButton.onclick=event=>signOutAccount(event.currentTarget);cartButton.onclick=()=>{renderCart();cartModal.showModal()};document.querySelectorAll('[data-commerce-close]').forEach(button=>button.onclick=()=>button.closest('#cart-modal')?closeCartDrawer():button.closest('dialog').close());accountModal.addEventListener('close',()=>{stopAccountOrdersWatch();accountOrderView=null;accountDataDisclosure?.destroy();accountDataDisclosure=null;if(!account)resumeCheckoutAfterAuth=false});updateCommerceNav();supabase.auth.getUser().then(({data})=>{account=accountFromUser(data.user);updateCommerceNav()});supabase.auth.onAuthStateChange((event,session)=>{const nextAccount=accountFromUser(session?.user);const changed=account?.id!==nextAccount?.id;if(changed)state.cloudSaved={front:false,back:false};account=nextAccount;const credit=cartGiftCredit();if(credit?.accountId&&credit.accountId!==account?.id)setCartGiftCredit(null);updateCommerceNav();if(changed&&accountModal.open&&document.querySelector('.account-workspace')){stopAccountOrdersWatch();accountOrderView=null;accountDataDisclosure?.destroy();accountDataDisclosure=null;renderAccount(account?'orders':'register')}if(event==='PASSWORD_RECOVERY'&&accountAuthCallback?.type!=='recovery'){renderAccount('update-password');if(!accountModal.open)accountModal.showModal()}});
 const commerceUrl=new URL(location.href);
 const requestedCommercePanel=commerceUrl.searchParams.get('panel');
 if(requestedCommercePanel==='account'||requestedCommercePanel==='cart'){

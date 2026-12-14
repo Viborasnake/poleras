@@ -36,6 +36,38 @@ Deno.serve(async request => {
   try {
     if (request.method === 'GET') return json({ ...await quoteCatalog(), checkoutAvailable })
     const body = await request.json().catch(() => null)
+    if (body?.action === 'account') {
+      const token = /^Bearer (\S+)$/i.exec(request.headers.get('Authorization') || '')?.[1]
+      if (!token) return json({ error: 'Inicia sesión para ver tus gift cards.' }, 401)
+      const { data: { user }, error: authError } = await admin.auth.getUser(token)
+      const email = user?.email?.trim().toLowerCase()
+      if (authError || !email || !user?.email_confirmed_at || user.is_anonymous) {
+        return json({ error: 'Confirma el correo de tu cuenta para ver tus gift cards.' }, 401)
+      }
+      const offset = body.offset ?? 0
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000) return json({ error: 'Página inválida.' }, 400)
+      const pageSize = 12
+      const emailPattern = `^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`
+      const { data: purchases, error } = await admin.from('gift_purchases')
+        .select('id,buyer_email,lines,gift_purchase_coupons(position,coupons(code,active,used_count))')
+        .filter('buyer_email', 'imatch', emailPattern)
+        .eq('status', 'approved')
+        .order('created_at', { ascending: false }).order('id', { ascending: false })
+        .range(offset, offset + pageSize)
+      if (error) throw error
+      // The receipt belongs to the verified buyer email, even for purchases made as a guest.
+      const cards = (purchases || []).slice(0, pageSize)
+        .filter(purchase => purchase.buyer_email.trim().toLowerCase() === email)
+        .flatMap(purchase => [...purchase.gift_purchase_coupons].sort((a, b) => a.position - b.position).flatMap(link => {
+          const line = purchase.lines[link.position - 1]
+          const coupon = Array.isArray(link.coupons) ? link.coupons[0] : link.coupons
+          if (!line || !coupon) return []
+          const status = coupon.used_count > 0 ? 'used' : coupon.active ? 'available' : 'unavailable'
+          return [{ name: line.name, value: line.value, shippingCredit: line.shipping,
+            status, code: status === 'available' ? coupon.code : null }]
+        }))
+      return json({ cards, nextOffset: (purchases || []).length > pageSize ? offset + pageSize : null })
+    }
     if (body?.action === 'lookup') {
       const code = String(body.code || '').trim().toUpperCase()
       if (!GIFT_CODE.test(code)) return json({ error: 'Ingresa un código de gift card válido.' }, 400)

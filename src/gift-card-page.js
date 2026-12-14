@@ -493,11 +493,11 @@ back.onclick = () => {
   previousPath.focus()
 }
 
-export function showGiftRoute(activationFromLink = '') {
+export function showGiftRoute(activationFromLink = '', preferredView = '') {
   const params = new URLSearchParams(location.search)
   const purchaseId = params.get('compra')
   const nextQuery = purchaseId ? location.search : ''
-  if (receiptQuery === nextQuery && !activationFromLink) return
+  if (receiptQuery === nextQuery && !activationFromLink && !preferredView) return
   receiptQuery = nextQuery
   receiptParams = purchaseId ? params : null
   receipt.replaceChildren()
@@ -516,7 +516,7 @@ export function showGiftRoute(activationFromLink = '') {
     activation.requestSubmit()
   } else {
     activationCode.value = cartGiftCredit()?.code || ''
-    changeView('paths')
+    changeView(['activate', 'create'].includes(preferredView) ? preferredView : 'paths')
   }
 }
 giftDialog.addEventListener('close', () => {
