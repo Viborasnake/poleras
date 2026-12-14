@@ -1,0 +1,87 @@
+<dialog id="gift-card-dialog" class="gift-dialog" aria-labelledby="gift-title">
+  <div class="commerce-head gift-dialog-head">
+    <div>
+      <span class="eyebrow">DROSKA · REGALOS</span>
+      <h2 id="gift-title" tabindex="-1" autofocus>Crea una gift card</h2>
+    </div>
+    <button type="button" class="commerce-close close-button ds-icon-button" data-close aria-label="Cerrar gift cards"><span aria-hidden="true"></span></button>
+  </div>
+  <div class="gift-scroll">
+    <p id="gift-status" class="gift-status" role="status">Estamos cargando las gift cards…</p>
+    <p id="gift-preview-notice" class="gift-panel gift-preview-notice" role="status" hidden></p>
+    <section id="gift-receipt" aria-labelledby="gift-receipt-title" hidden></section>
+    <form id="gift-form" class="gift-layout" hidden>
+      <div class="gift-editor">
+        <ol class="gift-steps" aria-label="Pasos para crear una gift card">
+          <li data-gift-step="products" aria-current="step">1. Productos</li>
+          <li data-gift-step="delivery">2. Despacho y pago</li>
+        </ol>
+        <div class="gift-step-heading">
+          <h3 id="gift-step-title" tabindex="-1">Elige qué quieres regalar</h3>
+          <p id="gift-step-help">Hasta cuatro productos, con un estampado frontal por gift card.</p>
+        </div>
+        <div id="gift-items"></div>
+        <button class="ds-cta-ghost ds-cta--sm" id="gift-add" type="button">+ Añadir otra gift card</button>
+        <section class="gift-panel gift-buyer" id="gift-buyer" hidden>
+          <h4>Tu comprobante</h4>
+          <label for="gift-email">Correo del comprador</label>
+          <input class="ds-field" required maxlength="254" id="gift-email" type="email" autocomplete="email" aria-describedby="gift-email-help">
+          <small id="gift-email-help">Aquí te enviaremos el comprobante y los códigos.</small>
+        </section>
+      </div>
+      <aside class="gift-panel gift-summary" aria-labelledby="gift-summary-title">
+        <h3 id="gift-summary-title">Resumen del regalo</h3>
+        <dl aria-live="polite" aria-atomic="true">
+          <div><dt>Gift cards</dt><dd id="gift-subtotal">—</dd></div>
+          <div><dt>Despacho obligatorio</dt><dd id="gift-shipping">Por calcular</dd></div>
+          <div class="gift-total"><dt>Total</dt><dd id="gift-total">Por calcular</dd></div>
+        </dl>
+        <div class="gift-actions">
+          <button class="ds-cta ds-cta--md" id="gift-continue" type="button">Continuar a despacho <span aria-hidden="true">→</span></button>
+          <button class="ds-cta ds-cta--md" id="gift-pay" type="submit" hidden>Ir a Mercado Pago</button>
+          <button class="gift-link" id="gift-edit-products" type="button" hidden>Editar productos</button>
+        </div>
+        <p id="gift-payment-help" hidden>Los códigos quedan disponibles después de que Mercado Pago confirme el pago.</p>
+        <p class="gift-error" id="gift-error" role="alert" hidden></p>
+      </aside>
+    </form>
+  </div>
+  <template id="gift-item-template">
+    <fieldset class="gift-panel gift-item">
+      <legend></legend>
+      <button class="gift-link gift-remove" data-remove type="button">Quitar</button>
+      <div class="gift-model-grid" role="group"></div>
+      <div class="gift-delivery" hidden>
+        <p class="gift-product-line"><strong data-selected-model></strong><span data-selected-price></span></p>
+        <div class="gift-address">
+          <h4>Dirección de despacho</h4>
+          <div class="gift-fields">
+            <label>Nombre de quien recibe<input class="ds-field" name="recipientName" autocomplete="off" required maxlength="90" minlength="2"></label>
+            <label>Celular de entrega<input class="ds-field" name="recipientPhone" type="tel" inputmode="tel" placeholder="+56 9 1234 5678" required pattern="\+?56\s?9(\s?\d){8}"></label>
+            <label>Región<select class="ds-field" name="region" required></select></label>
+            <label>Comuna<select class="ds-field" name="commune" required disabled></select></label>
+            <label class="gift-field-wide">Calle y número<input class="ds-field" name="address" required minlength="5" maxlength="160"></label>
+          </div>
+          <details class="gift-extras"><summary>Agregar departamento o indicaciones</summary>
+            <div class="gift-fields">
+              <label>Depto., casa u oficina<input class="ds-field" name="addressExtra" maxlength="80"></label>
+              <label>Indicaciones de entrega<input class="ds-field" name="notes" maxlength="200"></label>
+            </div>
+          </details>
+        </div>
+        <label>¿Cómo quieres entregar la gift card?
+          <select class="ds-field" name="method">
+            <option value="save">Guardarla para después</option>
+            <option value="auto">Que Droska la envíe por correo</option>
+            <option value="manual">Quiero enviar yo el correo</option>
+          </select>
+        </label>
+        <label data-recipient-email hidden>Correo de quien recibe<input class="ds-field" name="email" type="email" maxlength="254"></label>
+        <details class="gift-extras">
+          <summary>Ver vista previa del correo</summary>
+          <div class="gift-mail-preview" data-email-preview></div>
+        </details>
+      </div>
+    </fieldset>
+  </template>
+</dialog>

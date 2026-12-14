@@ -2,11 +2,14 @@ import {communes, provinces} from '@clregions/data/array'
 import {chileRegions, giftAddressLabel, localCommunes} from '../supabase/functions/_shared/delivery-address.js'
 import {GIFT_LIMIT, validGiftEmail} from '../supabase/functions/_shared/gift-card.js'
 import {giftDeliveryLabels, giftMoney, giftRecipientEmail} from '../supabase/functions/_shared/gift-email.js'
+import {productFamilyIcon} from './product-family-icons.js'
 import {quoteShipping} from './shipping.js'
 import {supabase} from './storefront-runtime.js'
-import './design-system.css'
+import dialogMarkup from './gift-card-dialog.html?raw'
 import './gift-card-page.css'
 
+document.body.insertAdjacentHTML('beforeend', dialogMarkup)
+export const giftDialog = document.querySelector('#gift-card-dialog')
 const form = document.querySelector('#gift-form')
 const items = document.querySelector('#gift-items')
 const status = document.querySelector('#gift-status')
@@ -15,16 +18,31 @@ const receipt = document.querySelector('#gift-receipt')
 const pay = document.querySelector('#gift-pay')
 const add = document.querySelector('#gift-add')
 const buyer = document.querySelector('#gift-email')
-const params = new URLSearchParams(location.search)
-const receiptId = params.get('compra')
+const continueButton = document.querySelector('#gift-continue')
+const edit = document.querySelector('#gift-edit-products')
+const stepTitle = document.querySelector('#gift-step-title')
+const stepHelp = document.querySelector('#gift-step-help')
 const storagePrefix = 'droska-gift-payment/'
 const destinationKeys = ['region', 'commune', 'address', 'addressExtra', 'notes', 'recipientName', 'recipientPhone']
 const canPreview = import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+const modelDetails = {
+  basic: ['men', 'Corte clásico unisex'],
+  woman: ['women', 'Corte de mujer'],
+  over: ['men', 'Calce amplio unisex'],
+  kid: ['kids', 'Para niños y niñas'],
+  tote: ['tote', 'Bolso de tela'],
+}
 let products = []
 let checkoutAvailable = false
 let preview
 let attempt
 let busy = false
+let deliveryStep = false
+let cardCount = 0
+let catalogRequest
+let receiptQuery
+let receiptParams
+form.noValidate = true
 
 async function invoke(options) {
   const {data, error} = await supabase.functions.invoke('gift-cards', options)
@@ -33,11 +51,9 @@ async function invoke(options) {
   if (details?.products) {
     products = details.products
     for (const row of items.children) {
-      const select = row.querySelector('[name="model"]')
-      const selected = select.value
-      setProducts(select)
-      if (products.some(product => product.model === selected)) select.value = selected
+      renderProducts(row)
     }
+    if (firstIncompleteCard()) setStep(false)
     renderSummary()
   }
   if (options.method === 'GET' && error.context?.status === 404) {
@@ -50,18 +66,41 @@ function setOptions(select, choices, prompt) {
   select.replaceChildren(new Option(prompt, ''), ...choices.map(value => new Option(value, value)))
 }
 
-function setProducts(select) {
-  select.replaceChildren(...products.map(product => new Option(`${product.name} · ${giftMoney(product.value)}`, product.model)))
+function renderProducts(card) {
+  const grid = card.querySelector('.gift-model-grid')
+  const selected = grid.querySelector(':checked')?.value
+  grid.replaceChildren(...products.map(product => {
+    const [icon, description] = modelDetails[product.model] || []
+    const label = node('label', '', 'gift-model-option')
+    const radio = document.createElement('input')
+    radio.type = 'radio'
+    radio.name = card.id + '-model'
+    radio.value = product.model
+    radio.checked = product.model === selected
+    const tile = node('span', '', 'gift-model-tile')
+    const visual = node('span', '', 'gift-model-visual')
+    visual.innerHTML = productFamilyIcon(icon)
+    const indicator = node('span', '✓', 'gift-model-indicator')
+    indicator.setAttribute('aria-hidden', 'true')
+    visual.append(indicator)
+    tile.append(visual, node('strong', product.name), node('span', description || '', 'gift-model-detail'),
+      node('span', giftMoney(product.value), 'gift-model-price'))
+    label.append(radio, tile)
+    return label
+  }))
 }
 
 function addCard(focus = false) {
   if (items.children.length >= GIFT_LIMIT) return
   const card = document.querySelector('#gift-item-template').content.firstElementChild.cloneNode(true)
-  const model = card.querySelector('[name="model"]')
+  card.id = `gift-item-${++cardCount}`
+  const legend = card.querySelector('legend')
+  legend.id = `${card.id}-title`
+  card.querySelector('.gift-model-grid').setAttribute('aria-labelledby', legend.id)
   const region = card.querySelector('[name="region"]')
   const commune = card.querySelector('[name="commune"]')
   const email = card.querySelector('[name="email"]')
-  setProducts(model)
+  renderProducts(card)
   setOptions(region, chileRegions, 'Elige la región')
   setOptions(commune, [], 'Elige la comuna')
   region.onchange = () => {
@@ -79,17 +118,18 @@ function addCard(focus = false) {
     const next = card.nextElementSibling || card.previousElementSibling
     card.remove()
     renderSummary()
-    next?.querySelector('[name="model"]').focus()
+    const nextControl = next?.querySelector('input[type="radio"]:checked') || next?.querySelector('input[type="radio"]') || add
+    nextControl.focus()
   }
   items.append(card)
   renderSummary()
-  if (focus) model.focus()
+  if (focus) card.querySelector('input[type="radio"]')?.focus()
 }
 
 function readItem(card) {
   const field = key => card.querySelector(`[name="${key}"]`).value.trim()
   return {
-    model: field('model'), method: field('method'), email: field('email'),
+    model: card.querySelector('.gift-model-grid :checked')?.value, method: field('method'), email: field('email'),
     destination: Object.fromEntries(destinationKeys.map(key => [key, field(key)])),
   }
 }
@@ -107,9 +147,10 @@ function totals() {
     shipping += delivery
     quoted &&= addressReady && Boolean(product)
     card.querySelector('legend').textContent = `Gift card ${index + 1}`
-    card.querySelector('[data-remove]').hidden = items.children.length === 1
+    card.querySelector('[data-remove]').hidden = deliveryStep || items.children.length === 1
     card.querySelector('[data-remove]').setAttribute('aria-label', `Quitar gift card ${index + 1}`)
-    card.querySelector('.gift-item-price').textContent = product ? giftMoney(product.value + delivery) : '—'
+    card.querySelector('[data-selected-model]').textContent = product?.name || ''
+    card.querySelector('[data-selected-price]').textContent = product ? giftMoney(product.value) : ''
     const preview = card.querySelector('[data-email-preview]')
     const headline = document.createElement('strong')
     headline.textContent = 'Un regalo hecho a tu pinta.'
@@ -124,15 +165,66 @@ function totals() {
 
 function renderSummary() {
   const {subtotal, shipping, total, quoted} = totals()
-  document.querySelector('#gift-subtotal').textContent = giftMoney(subtotal)
-  document.querySelector('#gift-shipping').textContent = quoted ? giftMoney(shipping) : 'Completa las direcciones'
+  document.querySelector('#gift-subtotal').textContent = subtotal ? giftMoney(subtotal) : '—'
+  document.querySelector('#gift-shipping').textContent = quoted ? giftMoney(shipping) : 'Por calcular'
   document.querySelector('#gift-total').textContent = quoted ? giftMoney(total) : 'Por calcular'
   pay.disabled = busy || !checkoutAvailable
+  edit.disabled = busy
   add.disabled = items.children.length >= GIFT_LIMIT || busy
+}
+
+function firstIncompleteCard() {
+  return [...items.children].find(card => !card.querySelector('.gift-model-grid :checked'))
+}
+
+function setStep(isDelivery) {
+  deliveryStep = isDelivery
+  form.dataset.step = isDelivery ? 'delivery' : 'products'
+  stepTitle.textContent = isDelivery ? 'Completa los datos del regalo' : 'Elige qué quieres regalar'
+  stepHelp.textContent = isDelivery ? 'El despacho se calcula por dirección y queda pagado con la gift card.' :
+    'Hasta cuatro productos, con un estampado frontal por gift card.'
+  for (const step of form.querySelectorAll('[data-gift-step]')) {
+    if ((step.dataset.giftStep === 'delivery') === isDelivery) step.setAttribute('aria-current', 'step')
+    else step.removeAttribute('aria-current')
+  }
+  for (const card of items.children) {
+    card.querySelector('.gift-model-grid').hidden = isDelivery
+    card.querySelector('.gift-delivery').hidden = !isDelivery
+  }
+  document.querySelector('#gift-buyer').hidden = !isDelivery
+  document.querySelector('#gift-payment-help').hidden = !isDelivery
+  add.hidden = isDelivery
+  continueButton.hidden = isDelivery
+  edit.hidden = !isDelivery
+  pay.hidden = !isDelivery
+  alert.hidden = true
+  renderSummary()
+}
+
+function focusStep() {
+  stepTitle.focus({preventScroll: true})
+  giftDialog.querySelector('.gift-scroll').scrollTop = 0
+}
+
+continueButton.onclick = () => {
+  const incomplete = firstIncompleteCard()
+  if (incomplete) {
+    alert.textContent = `Elige un producto para ${incomplete.querySelector('legend').textContent.toLowerCase()}.`
+    alert.hidden = false
+    incomplete.querySelector('input[type="radio"]')?.focus()
+    return
+  }
+  setStep(true)
+  focusStep()
+}
+edit.onclick = () => {
+  setStep(false)
+  focusStep()
 }
 
 function setBusy(value) {
   busy = value
+  giftDialog.setAttribute('aria-busy', String(value))
   form.setAttribute('aria-busy', String(value))
   for (const element of [items, buyer]) element.inert = value
   pay.textContent = value ? 'Preparando el pago…' : preview ? 'Ir al pago de prueba' : 'Ir a Mercado Pago'
@@ -141,11 +233,23 @@ function setBusy(value) {
 
 const newToken = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('')
 form.oninput = renderSummary
-form.onchange = renderSummary
+form.onchange = event => {
+  if (event.target.matches('.gift-model-grid input')) alert.hidden = true
+  renderSummary()
+}
 add.onclick = () => addCard(true)
 form.onsubmit = async event => {
   event.preventDefault()
+  if (!deliveryStep) return continueButton.click()
   if (busy || !checkoutAvailable) return
+  for (const field of form.querySelectorAll('input, select')) {
+    if (!field.checkValidity()) {
+      const disclosure = field.closest('details')
+      if (disclosure) disclosure.open = true
+      field.reportValidity()
+      return
+    }
+  }
   alert.hidden = true
   const email = buyer.value.trim()
   const cards = Array.from(items.children, readItem)
@@ -213,9 +317,9 @@ function showReceipt(result, token, simulated = false) {
   status.hidden = true
   form.hidden = true
   const approved = result.status === 'approved'
-  const processing = result.status === 'pending' && params.get('pago') !== 'fallido'
+  const processing = result.status === 'pending' && receiptParams?.get('pago') !== 'fallido'
   const retryable = ['pending', 'rejected', 'cancelled'].includes(result.status)
-  const heading = node('h2', simulated ? 'Tus gift cards de prueba están listas.' :
+  const heading = node('h3', simulated ? 'Tus gift cards de prueba están listas.' :
     approved ? 'Tus gift cards están listas.' : processing ? 'Estamos confirmando tu pago.' : retryable ? 'El pago quedó sin confirmar.' : 'Tu compra está en revisión.')
   heading.id = 'gift-receipt-title'
   const message = node('p', approved ? `${simulated ? 'Total simulado' : 'Total pagado'} ${giftMoney(result.total)} · Despacho incluido` :
@@ -227,7 +331,7 @@ function showReceipt(result, token, simulated = false) {
       result.buyerEmailSent ? 'Enviamos el comprobante a tu correo.' : 'El comprobante por correo está en preparación.'))
     for (const card of result.cards) {
       const panel = node('article', '', 'gift-panel gift-receipt-card')
-      panel.append(node('h3', card.name), node('p', giftAddressLabel(card.destination)), node('code', card.code, 'gift-receipt-code'))
+      panel.append(node('h4', card.name), node('p', giftAddressLabel(card.destination)), node('code', card.code, 'gift-receipt-code'))
       const delivery = node('p', card.method === 'auto' ? `${simulated ? 'Envío simulado' : card.emailSent ? 'Enviada' : 'Envío pendiente'} a ${card.email}` : giftDeliveryLabels[card.method])
       const actions = node('div', '', 'gift-receipt-actions')
       const mail = giftRecipientEmail(card, location.origin)
@@ -257,43 +361,44 @@ function showReceipt(result, token, simulated = false) {
       void checkReceipt(token)
     }))
   }
-  const restart = node('a', 'Crear otra gift card', 'gift-link')
-  restart.href = '/gift-card.html'
+  const restart = action('Crear otra gift card', () => {
+    history.replaceState(history.state, '', '/#gift-card')
+    form.reset()
+    items.replaceChildren()
+    attempt = undefined
+    receiptQuery = undefined
+    showGiftRoute()
+    if (!form.hidden) focusStep()
+  })
   actions.append(restart)
   list.push(actions)
+  const moveFocus = receipt.childElementCount === 0 || receipt.contains(document.activeElement) || simulated
   receipt.replaceChildren(...list)
-  if (simulated) {
+  if (moveFocus && giftDialog.open) {
     heading.tabIndex = -1
     heading.focus()
   }
 }
 
-async function checkReceipt(token, repeats = 0) {
+async function checkReceipt(token, repeats = 0, params = receiptParams) {
+  if (!params || params !== receiptParams) return
   try {
-    const data = await invoke({body: {action: 'status', token, purchaseId: receiptId, paymentId: params.get('payment_id') || params.get('collection_id')}})
+    const data = await invoke({body: {action: 'status', token, purchaseId: params.get('compra'), paymentId: params.get('payment_id') || params.get('collection_id')}})
+    if (params !== receiptParams) return
     showReceipt(data, token)
     if (repeats && (data.status === 'pending' && params.get('pago') !== 'fallido' ||
         data.status === 'approved' && (!data.buyerEmailSent || data.cards.some(card => card.method === 'auto' && !card.emailSent)))) {
-      setTimeout(() => checkReceipt(token, repeats - 1), 4000)
+      setTimeout(() => checkReceipt(token, repeats - 1, params), 4000)
     }
   } catch (error) {
+    if (params !== receiptParams) return
     status.hidden = false
     status.textContent = error.message
     status.append(' ', action('Intentar nuevamente', () => checkReceipt(token)))
   }
 }
 
-async function start() {
-  if (receiptId) {
-    const token = localStorage.getItem(storagePrefix + receiptId)
-    if (!token) {
-      status.textContent = 'Abre esta compra en el navegador desde el que pagaste. Si el pago fue aprobado, también recibirás el comprobante por correo.'
-      return
-    }
-    status.textContent = 'Estamos consultando el estado de tu pago…'
-    await checkReceipt(token, 5)
-    return
-  }
+async function loadCatalog() {
   let data
   try {
     data = await invoke({method: 'GET', timeout: 4500})
@@ -308,28 +413,68 @@ async function start() {
   }
   products = data.products
   checkoutAvailable = data.checkoutAvailable
+}
+
+function renderCatalog() {
   if (!products.length) {
+    status.hidden = false
     status.textContent = 'No hay gift cards disponibles por ahora.'
     return
   }
   status.hidden = checkoutAvailable
   status.textContent = checkoutAvailable ? '' : 'El pago de gift cards no está disponible por ahora.'
-  const latest = localStorage.getItem(storagePrefix + 'latest')
+  const latest = readSavedReceipt('latest')
   if (latest) {
-    const link = node('a', 'Consulta tu última compra')
-    link.href = `/gift-card.html?compra=${encodeURIComponent(latest)}`
+    const link = action('Consulta tu última compra', () => {
+      history.replaceState(history.state, '', `/?compra=${encodeURIComponent(latest)}#gift-card`)
+      showGiftRoute()
+    })
     status.hidden = false
     status.append(' ', link)
   }
-  addCard()
-  form.hidden = false
+  if (!items.childElementCount) {
+    addCard()
+    setStep(false)
+  }
+  if (receipt.hidden) form.hidden = false
 }
-function loadPage() {
+
+function readSavedReceipt(key) {
+  try { return localStorage.getItem(storagePrefix + key) } catch { return null }
+}
+
+export function showGiftRoute() {
+  const params = new URLSearchParams(location.search)
+  const purchaseId = params.get('compra')
+  const nextQuery = purchaseId ? location.search : ''
+  if (receiptQuery === nextQuery) {
+    if (!purchaseId && products.length && receipt.hidden) renderCatalog()
+    return
+  }
+  receiptQuery = nextQuery
+  receiptParams = purchaseId ? params : null
+  form.hidden = true
+  receipt.hidden = true
+  receipt.replaceChildren()
+  status.hidden = false
+  if (purchaseId) {
+    const token = readSavedReceipt(purchaseId)
+    status.textContent = token ? 'Estamos consultando el estado de tu pago…' :
+      'Abre esta compra en el navegador desde el que pagaste. Si el pago fue aprobado, también recibirás el comprobante por correo.'
+    if (token) void checkReceipt(token, 5)
+    return
+  }
   status.textContent = 'Estamos cargando las gift cards…'
-  void start().catch(error => {
-    status.hidden = false
+  catalogRequest ??= loadCatalog()
+  void catalogRequest.then(() => {
+    if (!receiptParams) renderCatalog()
+  }).catch(error => {
+    catalogRequest = undefined
+    if (receiptParams) return
     status.textContent = error.message
-    status.append(' ', action('Intentar nuevamente', loadPage))
+    status.append(' ', action('Intentar nuevamente', () => {
+      receiptQuery = undefined
+      showGiftRoute()
+    }))
   })
 }
-loadPage()

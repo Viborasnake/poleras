@@ -29,7 +29,7 @@ export async function createGiftCardPreview({supabase, products, form, receipt, 
   function openPayment(cards, expectedTotal) {
     const quote = quoteGiftCards(cards, options, communes, provinces)
     if (!quote || quote.total !== expectedTotal) throw new Error('Revisa los productos, las direcciones y los correos de tus gift cards.')
-    const heading = document.createElement('h2')
+    const heading = document.createElement('h3')
     heading.id = 'gift-receipt-title'
     heading.tabIndex = -1
     heading.textContent = 'Pago de prueba'
