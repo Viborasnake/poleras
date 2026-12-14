@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
 import { communes, provinces } from 'npm:@clregions/data@1.0.0/array'
-import { giftProducts, quoteGiftCards, validGiftEmail } from '../_shared/gift-card.js'
-import { deliverGiftEmails, giftEmailsAvailable, mayCheckGiftPayment, recordGiftPayment, releasedGiftCards } from '../_shared/gift-payment.ts'
+import { GIFT_CODE, giftAmountConfig, giftProducts, quoteGiftCards, validGiftEmail } from '../_shared/gift-card.js'
+import { deliverGiftEmails, giftCodeDetails, giftEmailsAvailable, mayCheckGiftPayment, recordGiftPayment, releasedGiftCards } from '../_shared/gift-payment.ts'
 
 const headers = {
   'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -24,18 +24,25 @@ Deno.serve(async request => {
   const mpToken = Deno.env.get('MERCADOPAGO_ACCESS_TOKEN')
   const site = (Deno.env.get('SITE_URL') || Deno.env.get('VITE_SITE_URL') || '').replace(/\/$/, '')
   const checkoutAvailable = Boolean(mpToken && /^https:\/\//.test(site) && giftEmailsAvailable())
-  const quoteProducts = async () => {
+  const quoteCatalog = async () => {
     const [variants, settings] = await Promise.all([
       admin.from('product_variants').select('id,sku,size,color_name,color_hex,price_clp,personalization_base_price_clp,active,product_models!inner(code,active)').eq('active', true).eq('product_models.active', true),
       admin.from('storefront_settings').select('front_large_clp').eq('id', true).single(),
     ])
     if (variants.error || settings.error) throw variants.error || settings.error
-    return giftProducts(variants.data || [], settings.data)
+    return { products: giftProducts(variants.data || [], settings.data), amounts: giftAmountConfig(variants.data || []) }
   }
 
   try {
-    if (request.method === 'GET') return json({ products: await quoteProducts(), checkoutAvailable })
+    if (request.method === 'GET') return json({ ...await quoteCatalog(), checkoutAvailable })
     const body = await request.json().catch(() => null)
+    if (body?.action === 'lookup') {
+      const code = String(body.code || '').trim().toUpperCase()
+      if (!GIFT_CODE.test(code)) return json({ error: 'Ingresa un código de gift card válido.' }, 400)
+      const gift = await giftCodeDetails(admin, code)
+      if (!gift?.approved || gift.coupon.used_count > 0) return json({ error: 'La gift card no está disponible o ya fue canjeada.' }, 404)
+      return json({ code, value: gift.line.value, shippingCredit: gift.line.shipping, deliveryIncluded: gift.line.kind !== 'amount', name: gift.line.name })
+    }
     if (!tokenFormat.test(body?.token || '')) return json({ error: 'El acceso a la compra no es válido.' }, 400)
     const receiptHash = await hash(body.token)
     if (body.action === 'status') {
@@ -71,10 +78,9 @@ Deno.serve(async request => {
     if (!checkoutAvailable) return json({ error: 'El pago de gift cards no está disponible por ahora.' }, 503)
     const email = String(body.email || '').trim()
     if (!validGiftEmail(email)) return json({ error: 'Ingresa un correo válido para recibir tu comprobante.' }, 400)
-    const products = await quoteProducts()
-    const pricing = quoteGiftCards(body.items, products, communes, provinces)
-    if (!pricing) return json({ error: 'Revisa los productos, las direcciones y los correos de tus gift cards.' }, 400)
-    if (body.expectedTotal !== pricing.total) return json({ error: 'Los precios cambiaron. Revisa el nuevo total antes de continuar.', products }, 409)
+    const catalog = await quoteCatalog()
+    const pricing = quoteGiftCards(body.items, catalog.products, communes, provinces, catalog.amounts)
+    if (!pricing || body.expectedTotal !== pricing.total) return json({ error: 'Revisa los montos vigentes y los correos de tus gift cards antes de continuar.', ...catalog }, 409)
     const { error: upsertError } = await admin.from('gift_purchases').upsert({
       receipt_hash: receiptHash, buyer_email: email, lines: pricing.lines, total_clp: pricing.total,
     }, { onConflict: 'receipt_hash', ignoreDuplicates: true })
@@ -84,9 +90,9 @@ Deno.serve(async request => {
     if (purchase.buyer_email !== email || purchase.total_clp !== pricing.total || purchase.lines.some((line: typeof pricing.lines[number], index: number) => {
       const requested = pricing.lines[index]
       if (!requested) return true
-      return line.model !== requested.model || line.value !== requested.value || line.shipping !== requested.shipping ||
+      return line.kind !== requested.kind || line.model !== requested.model || line.value !== requested.value || line.shipping !== requested.shipping ||
         line.method !== requested.method || line.email !== requested.email ||
-        Object.entries(requested.destination).some(([key, value]) => value !== line.destination[key as keyof typeof line.destination])
+        Object.entries(requested.destination || {}).some(([key, value]) => value !== line.destination?.[key])
     }) || purchase.lines.length !== pricing.lines.length) return json({ error: 'La compra guardada tiene otra configuración. Inicia un intento nuevo.' }, 409)
     if (purchase.checkout_url) return json({ purchaseId: purchase.id, checkoutUrl: purchase.checkout_url })
 
@@ -104,8 +110,8 @@ Deno.serve(async request => {
         headers: { Authorization: `Bearer ${mpToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           items: [
-            ...pricing.lines.map((line, index) => ({ id: `gift-${index + 1}`, title: `Gift card Droska · ${line.name}`, currency_id: 'CLP', quantity: 1, unit_price: line.value })),
-            { id: 'despacho', title: 'Despacho de gift cards', currency_id: 'CLP', quantity: 1, unit_price: pricing.shipping },
+            ...pricing.lines.map((line, index) => ({ id: `gift-${index + 1}`, title: line.kind === 'amount' ? line.name : `Gift card Droska · ${line.name}`, currency_id: 'CLP', quantity: 1, unit_price: line.value })),
+            ...(pricing.shipping ? [{ id: 'despacho', title: 'Despacho de gift cards', currency_id: 'CLP', quantity: 1, unit_price: pricing.shipping }] : []),
           ],
           payer: { email }, external_reference: reference,
           notification_url: `${url}/functions/v1/mercado-pago-webhook`,

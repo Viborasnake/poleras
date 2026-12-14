@@ -1,40 +1,37 @@
 import {communes, provinces} from '@clregions/data/array'
-import {GIFT_MODELS, giftProducts, quoteGiftCards} from '../supabase/functions/_shared/gift-card.js'
+import {giftAmountConfig, quoteGiftCards} from '../supabase/functions/_shared/gift-card.js'
 import {giftMoney} from '../supabase/functions/_shared/gift-email.js'
 
-const referencePrices = {basic: 16990, woman: 16990, over: 21990, kid: 14990, tote: 12990}
-const referenceProducts = Object.entries(referencePrices).map(([model, value]) => ({model, name: GIFT_MODELS[model], value}))
+const referenceRows = [['basic',16990], ['woman',16990], ['over',21990], ['kid',12990,'S'], ['kid',14990], ['tote',10990]].map(([code, price_clp, size = 'M']) => ({
+  active:true, price_clp, size, color_hex:'#ffffff', product_models:{code, active:true},
+}))
 
-async function readPublishedProducts(supabase) {
-  const signal = AbortSignal.timeout(3500)
-  const [variants, settings] = await Promise.all([
-    supabase.from('product_variants')
-      .select('id,sku,size,color_name,color_hex,price_clp,personalization_base_price_clp,active,product_models!inner(code,active)')
-      .eq('active', true).eq('product_models.active', true).abortSignal(signal),
-    supabase.from('storefront_settings').select('front_large_clp').eq('id', true).single().abortSignal(signal),
-  ])
-  return variants.error || settings.error ? [] : giftProducts(variants.data || [], settings.data)
+async function readPublishedAmounts(supabase) {
+  const {data, error} = await supabase.from('product_variants')
+    .select('id,sku,size,color_name,color_hex,price_clp,personalization_base_price_clp,active,product_models!inner(code,active)')
+    .eq('active', true).eq('product_models.active', true).abortSignal(AbortSignal.timeout(3500))
+  return error ? null : giftAmountConfig(data || [])
 }
 
-export async function createGiftCardPreview({supabase, products, form, receipt, pay, alert, onApprove}) {
-  const published = products?.length ? products : await readPublishedProducts(supabase).catch(() => [])
-  const options = published.length ? published : referenceProducts
+export async function createGiftCardPreview({supabase, amounts, form, receipt, pay, alert, onApprove}) {
+  const published = amounts?.minimum ? amounts : await readPublishedAmounts(supabase).catch(() => null)
+  const options = published?.minimum ? published : giftAmountConfig(referenceRows)
   const notice = document.querySelector('#gift-preview-notice')
-  notice.textContent = `Modo de prueba local. Los pagos y correos son simulados.${published.length ? '' : ' Mostramos precios de referencia.'}`
+  notice.textContent = `Modo de prueba local. Los pagos y correos son simulados.${published?.minimum ? '' : ' Mostramos precios de referencia.'}`
   notice.hidden = false
   pay.textContent = 'Ir al pago de prueba'
   document.querySelector('#gift-email-help').textContent = 'Usa un correo de ejemplo para el comprobante de prueba.'
   document.querySelector('#gift-payment-help').textContent = 'Los códigos de prueba aparecen al simular la aprobación.'
 
   function openPayment(cards, expectedTotal) {
-    const quote = quoteGiftCards(cards, options, communes, provinces)
-    if (!quote || quote.total !== expectedTotal) throw new Error('Revisa los productos, las direcciones y los correos de tus gift cards.')
+    const quote = quoteGiftCards(cards, [], communes, provinces, options)
+    if (!quote || quote.total !== expectedTotal) throw new Error('Revisa los montos y los correos de tus gift cards.')
     const heading = document.createElement('h3')
     heading.id = 'gift-receipt-title'
     heading.tabIndex = -1
     heading.textContent = 'Pago de prueba'
     const summary = document.createElement('p')
-    summary.textContent = `Total ${giftMoney(quote.total)} · Despacho incluido`
+    summary.textContent = `Total ${giftMoney(quote.total)}`
     const actions = document.createElement('div')
     actions.className = 'gift-receipt-actions'
     const approve = document.createElement('button')
@@ -66,5 +63,5 @@ export async function createGiftCardPreview({supabase, products, form, receipt, 
     heading.focus()
   }
 
-  return {products: options, openPayment}
+  return {amounts: options, openPayment}
 }

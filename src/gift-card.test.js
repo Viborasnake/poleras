@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {communes,provinces} from '@clregions/data/array';
-import {giftProducts,quoteGiftCards,giftCheckoutProblem} from '../supabase/functions/_shared/gift-card.js';
+import {giftProducts,quoteGiftCards,giftCheckoutProblem,giftAmountConfig,giftAmountExample,priceGiftRedemption} from '../supabase/functions/_shared/gift-card.js';
 import {giftBuyerEmail,giftRecipientEmail} from '../supabase/functions/_shared/gift-email.js';
 import {GIFT_MESSAGE_LIMIT,normalizeGiftMessage} from '../supabase/functions/_shared/delivery-address.js';
 
@@ -46,7 +46,52 @@ test('el canje solo cubre una unidad del modelo y la dirección comprada',()=>{
   assert.match(giftCheckoutProblem(card,{...checkout,items:[{modelCode:'basic',quantity:2}]}),/una unidad/);
   assert.match(giftCheckoutProblem(card,{...checkout,fulfillment:'pickup'}),/elige despacho/i);
   assert.match(giftCheckoutProblem(card,{...checkout,shippingAddress:{...destination,address:'Otra calle 456'}}),/dirección/);
-  assert.match(giftCheckoutProblem(card,{...checkout,subtotal:24000}),/supera/);
+  const higherSubtotal=card.value+1010;
+  assert.equal(giftCheckoutProblem(card,{...checkout,subtotal:higherSubtotal}),'');
+  assert.deepEqual(priceGiftRedemption(card,higherSubtotal,'delivery',destination.region,1),{shipping:3990,discount:card.value+3990,total:1010});
+});
+
+test('los montos incluyen el producto más barato, la polera base y cuatro alternativas',()=>{
+  const amounts = giftAmountConfig([variant('basic',16990,16990),variant('tote',10990,10990),variant('over',21990,21990),
+    variant('kid',12990,12990,'S'),variant('kid',14990,14990,'L'),{...variant('kid',19990,19990,'XL'),active:false}]);
+  assert.equal(amounts.minimum,10990);
+  assert.deepEqual(amounts.options.map(option=>option.value),[10990,14990,16990,25000,35000,50000]);
+  assert.deepEqual(amounts.options.slice(0,3).map(({id,label})=>[id,label]),[
+    ['minimum','Regala una tote'],['kid','Regala una polera de niño'],['catalog','Regala una polera de adulto'],
+  ]);
+  assert.equal(amounts.options.find(option=>option.id==='kid').from,undefined);
+  assert.deepEqual(giftAmountExample(10990,amounts),{model:'tote',text:'una totebag'});
+  assert.deepEqual(giftAmountExample(16990,amounts),{model:'basic',text:'una polera clásica'});
+  assert.deepEqual(giftAmountExample(50000,amounts),{model:'over',text:'2 poleras oversize'});
+  assert.equal(quoteGiftCards([{amountOption:'kid',method:'save'}],[],communes,provinces,amounts).total,14990);
+  const purchase = amount => quoteGiftCards([{amountOption:'custom',amount,method:'save'}],[],communes,provinces,amounts);
+  assert.equal(purchase(10989),null);
+  const [card]=purchase(10990).lines;
+  assert.equal(card.shipping,0);
+  assert.equal(card.destination,undefined);
+  assert.equal(giftCheckoutProblem(card,{subtotal:19980,fulfillment:'pickup',items:[{modelCode:'over',quantity:2}]}),'');
+  assert.deepEqual(priceGiftRedemption(card,16990,'delivery',destination.region,1),{shipping:3990,discount:10990,total:9990});
+  assert.deepEqual(priceGiftRedemption({...card,value:25000},10990,'delivery',destination.region,1),{shipping:3990,discount:10990,total:3990});
+  assert.deepEqual(priceGiftRedemption(card,10990,'pickup','',1),{shipping:0,discount:10990,total:0});
+  const email=giftRecipientEmail({...card,code:'REGALO-1234567890ABCDEF12345678'},'https://example.test');
+  assert.match(email.text,/costo del transportista se calcula y paga/i);
+});
+
+test('el envío opcional se cobra por separado y se descuenta solo del envío final',()=>{
+  const amounts=giftAmountConfig([variant('basic',16990,16990),variant('tote',10990,10990)]);
+  const gift={amountOption:'minimum',includeDelivery:true,method:'save'};
+  const quote=destination=>quoteGiftCards([{...gift,destination}],[],communes,provinces,amounts);
+  assert.equal(quote({region:'Metropolitana de Santiago',commune:'Santiago'}),null);
+  const purchase=quote(destination);
+  assert.equal(purchase.subtotal,10990);
+  assert.equal(purchase.shipping,3990);
+  assert.equal(purchase.total,14980);
+  const [card]=purchase.lines;
+  assert.deepEqual(priceGiftRedemption(card,10990,'delivery','Valparaíso',1),{shipping:4990,discount:14980,total:1000});
+  assert.deepEqual(priceGiftRedemption(card,16990,'pickup','',1),{shipping:0,discount:10990,total:6000});
+  const receipt=giftBuyerEmail({total_clp:14980},[{...card,code:'REGALO-1234567890ABCDEF12345678'}]);
+  assert.match(receipt.text,/Gift card Droska · \$10\.990/);
+  assert.match(receipt.text,/Despacho prepagado \$3\.990/);
 });
 
 test('el correo del comprador incluye código, modalidad, domicilio y despacho pagado',()=>{

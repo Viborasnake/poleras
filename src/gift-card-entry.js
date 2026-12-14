@@ -2,6 +2,8 @@ const giftHash = '#gift-card'
 let gift
 
 async function syncGiftDialog(opener = document.activeElement) {
+  const activationCode = /^#regalo=(REGALO-[0-9A-F]{24})$/.exec(location.hash)?.[1]
+  if (activationCode) history.replaceState(null, '', `${location.pathname}${location.search}${giftHash}`)
   if (location.hash !== giftHash) {
     gift?.giftDialog.close()
     return
@@ -25,7 +27,7 @@ async function syncGiftDialog(opener = document.activeElement) {
       restoreFocus()
     }, {once: true})
   }
-  gift.showGiftRoute()
+  gift.showGiftRoute(activationCode)
 }
 
 function syncRoute() {
@@ -40,4 +42,4 @@ document.addEventListener('click', event => {
   if (location.hash !== giftHash) history.pushState({...history.state, giftDialogEntry: true}, '', giftHash)
   void syncGiftDialog(link).catch(() => location.reload())
 })
-if (location.hash === giftHash) syncRoute()
+if (location.hash === giftHash || location.hash.startsWith('#regalo=')) syncRoute()

@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.98.0'
 import { sendAdminOrderNotice, sendOrderEmail } from '../_shared/order-email.ts'
 import { deliverGiftEmails, giftReference, recordGiftPayment } from '../_shared/gift-payment.ts'
 import { mercadoPaymentStatus } from '../_shared/mercado-payment-status.js'
@@ -22,7 +22,7 @@ const emailDetailsFromOrder = (order: any) => {
   return { items: order?.order_items || [], subtotal_clp: order?.subtotal_clp, shipping_clp: order?.shipping_clp, discount_clp: order?.discount_clp, coupon_code: order?.coupon_code, total_clp: order?.total_clp, shipping_address: shippingAddress, price_snapshot: order?.price_snapshot }
 }
 
-async function sendGiftOrderReceipt(admin: ReturnType<typeof createClient>, orderId: number, order: any) {
+async function sendGiftOrderReceipt(admin: SupabaseClient, orderId: number, order: any) {
   if (!order?.price_snapshot?.gift_order || order.payment_email_sent_at) return
   const customer = order.shipping_address?.customer
   if (!customer?.email) return

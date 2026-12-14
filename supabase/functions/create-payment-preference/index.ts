@@ -1,6 +1,6 @@
 import { communes, provinces } from 'npm:@clregions/data@1.0.0/array'
-import { GIFT_MESSAGE_LIMIT, giftAddress, normalizeGiftMessage } from '../_shared/delivery-address.js'
-import { GIFT_CODE, GIFT_LIMIT, GIFT_MODELS, giftCheckoutProblem } from '../_shared/gift-card.js'
+import { GIFT_MESSAGE_LIMIT, deliveryAddress, giftAddress, normalizeGiftMessage } from '../_shared/delivery-address.js'
+import { GIFT_CODE, GIFT_LIMIT, GIFT_MODELS, giftCheckoutProblem, priceGiftRedemption } from '../_shared/gift-card.js'
 import { giftCodeDetails } from '../_shared/gift-payment.ts'
 import { quoteShipping } from '../_shared/shipping.js'
 import { catalogPoleraComposition, catalogChargeablePrints, catalogOrderConfiguration } from '../_shared/catalog-polera-prints.js'
@@ -34,7 +34,7 @@ Deno.serve(async request => {
   if (request.method === 'GET') return json({ bankTransferAvailable: Boolean(await loadTransferAccount(admin)) })
   const body = await request.json().catch(() => null) as any, paymentMethod = body?.paymentMethod === 'transfer' ? 'transfer' : body?.paymentMethod === 'draft' ? 'draft' : body?.paymentMethod === 'gift' ? 'gift' : 'mercado_pago'
   if (paymentMethod === 'mercado_pago' && (!mpToken || !siteUrl)) return json({ error: 'La integración de Mercado Pago no está configurada.' }, 500)
-  const items = Array.isArray(body?.items) ? body.items : [], customer = body?.customer || {}, fulfillment = body?.fulfillment === 'pickup' ? 'pickup' : 'delivery'
+  const items: any[] = Array.isArray(body?.items) ? body.items : [], customer = body?.customer || {}, fulfillment = body?.fulfillment === 'pickup' ? 'pickup' : 'delivery'
   if (!items.length || items.length > 20 || !customer.firstName || !customer.lastName || !String(customer.email).includes('@') || !customer.phone) return json({ error: 'Faltan datos de contacto o productos.' }, 400)
   if (!bodyCommerceReady && items.some((item: any) => item.modelCode === 'body')) return json({ error: 'Los Bodys aún no están disponibles para compra.' }, 409)
   if (fulfillment === 'delivery' && (!body.shippingAddress?.region || !body.shippingAddress?.commune || !body.shippingAddress?.address)) return json({ error: 'Falta la dirección de despacho.' }, 400)
@@ -110,7 +110,7 @@ Deno.serve(async request => {
   if (paymentMethod !== 'draft') for (const [itemIndex, item] of items.entries()) {
     if (photoPurchaseItems[itemIndex] || (item.catalogDesignSlug && !item.catalogDesignCustomerImage)) continue
     const composition = catalogCompositions[itemIndex]
-    const configuredPrints = composition ? composition.configuration.prints.slice(0, 1).map(print => ({ ...print, designPath: print.side === 'front' ? item.frontDesignPath : item.backDesignPath })) : printConfigurations[itemIndex].prints
+    const configuredPrints = composition ? composition.configuration.prints.slice(0, 1).map((print: {side: string}) => ({ ...print, designPath: print.side === 'front' ? item.frontDesignPath : item.backDesignPath })) : printConfigurations[itemIndex].prints
     const files = configuredPrints?.length ? configuredPrints.map((print: any) => ({ side: print.side, path: print.designPath })) : (item.printSides === 'both' ? ['front', 'back'] : [item.printSides]).map(side => ({ side, path: side === 'front' ? item.frontDesignPath : item.backDesignPath }))
     for (const file of files) {
       const side = file.side, path = String(file.path || '')
@@ -173,19 +173,53 @@ Deno.serve(async request => {
     try {
       const gift = await giftCodeDetails(admin, couponCode)
       if (!gift?.approved) return json({ error: 'La gift card ya no está disponible.' }, 409)
-      const problem = giftCheckoutProblem(gift.line, { items, subtotal, fulfillment, shippingAddress: destination })
+      const delivery = fulfillment === 'delivery' ? deliveryAddress(destination, communes, provinces) : null
+      if (fulfillment === 'delivery' && !delivery) return json({ error: 'Revisa la dirección de despacho.' }, 400)
+      const problem = giftCheckoutProblem(gift.line, { items, subtotal, fulfillment, shippingAddress: delivery })
       if (problem) return json({ error: problem }, 409)
-      const { data: orderId, error } = await admin.rpc('redeem_gift_coupon', {
-        p_code: couponCode, p_user_id: userData.user.id, p_item: prepared[0], p_customer: address.customer,
-        p_price_snapshot: { ...priceSnapshot, coupon_code: couponCode, gift_order: true }, p_model: canonicalModelCode(items[0].modelCode),
-        p_order_details: petDetails,
+      const pricing = priceGiftRedemption(gift.line, subtotal, fulfillment, delivery?.region, quantity)
+      const reviewedTotal = body.giftBalanceClp ?? 0
+      if (pricing.total !== reviewedTotal) return json({ error: 'El monto a pagar cambió. Vuelve a aplicar la gift card y revisa el total.' }, 409)
+      if (pricing.total > 0 && (!mpToken || !siteUrl)) return json({ error: 'Mercado Pago no está disponible por ahora.' }, 503)
+      const orderAddress = delivery ? { ...address, region:delivery.region, commune:delivery.commune, address:delivery.address,
+        address_extra:delivery.addressExtra, delivery_notes:delivery.notes } : address
+      const bytes = new TextEncoder().encode(JSON.stringify([orderAddress, prepared, petDetails]))
+      const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('')
+      const { data: checkout, error } = await admin.rpc('prepare_gift_checkout', {
+        p_code:couponCode, p_user_id:userData.user.id, p_items:prepared, p_address:orderAddress, p_shipping:pricing.shipping,
+        p_expected_total:reviewedTotal, p_price_snapshot:{ ...priceSnapshot, coupon_code:couponCode, gift_order:true },
+        p_model:canonicalModelCode(items[0].modelCode), p_order_details:petDetails, p_fingerprint:fingerprint,
       })
       if (error) throw error
-      if (!orderId) return json({ error: 'Esta gift card ya fue canjeada o dejó de estar disponible.' }, 409)
-      return json({ orderId, totalClp: 0, paymentMethod: 'gift' }, 201)
+      if (checkout?.status === 'price_changed') return json({ error: 'El monto a pagar cambió. Vuelve a aplicar la gift card.' }, 409)
+      if (!checkout?.orderId) return json({ error: 'Esta gift card se está usando en otro pedido o dejó de estar disponible.' }, 409)
+      const result = { orderId:checkout.orderId, totalClp:checkout.total }
+      if (checkout.status === 'complete') return json({ ...result, paymentMethod:'gift' }, 201)
+      if (checkout.status === 'paid' || checkout.status === 'pending') return json({ ...result, paymentMethod:'gift', paymentStatus:checkout.status })
+      if (checkout.initPoint) return json({ ...result, initPoint:checkout.initPoint })
+      const reference = `DROSKA-${checkout.orderId}`
+      const returnUrl = (status: string) => `${siteUrl}/?mp_status=${status}&order_id=${checkout.orderId}`
+      const mpResponse = await fetch('https://api.mercadopago.com/checkout/preferences', {
+        method:'POST', headers:{Authorization:`Bearer ${mpToken}`, 'Content-Type':'application/json'},
+        body:JSON.stringify({items:[{id:reference, title:`Saldo del pedido Droska #${checkout.orderId}`, currency_id:'CLP', quantity:1, unit_price:checkout.total}],
+          payer:{name:address.customer.first_name, surname:address.customer.last_name, email:address.customer.email},
+          external_reference:reference, notification_url:`${url}/functions/v1/mercado-pago-webhook`, auto_return:'approved',
+          back_urls:{success:returnUrl('success'), failure:returnUrl('failure'), pending:returnUrl('pending')}}),
+        signal:AbortSignal.timeout(8000),
+      })
+      const preference = await mpResponse.json()
+      if (!mpResponse.ok || !preference.id || !preference.init_point) throw new Error('Mercado Pago no devolvió un enlace de pago.')
+      const paymentUrl = new URL(preference.init_point)
+      if (paymentUrl.protocol !== 'https:' || !/^([a-z0-9-]+\.)*mercadopago\.cl$/i.test(paymentUrl.hostname)) throw new Error('Enlace de Mercado Pago inválido.')
+      const {data: saved, error: saveError} = await admin.rpc('save_gift_checkout_preference', {
+        p_order_id:checkout.orderId, p_user_id:userData.user.id, p_preference_id:preference.id, p_checkout_url:paymentUrl.href,
+      })
+      if (saveError) throw saveError
+      if (!saved?.initPoint) return json({ error: 'El estado de tu pedido cambió. Revisa el pago en Mis pedidos.' }, 409)
+      return json({ ...result, initPoint:saved.initPoint }, 201)
     } catch (error) {
       console.error('No pudimos canjear la gift card', error)
-      return json({ error: 'No pudimos canjear la gift card. Intenta nuevamente.' }, 503)
+      return json({ error: 'No pudimos preparar el canje de la gift card. Puedes reintentar con el mismo pedido.' }, 503)
     }
   }
   if (draftOrderId) {

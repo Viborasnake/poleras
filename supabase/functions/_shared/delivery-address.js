@@ -16,21 +16,26 @@ export function localCommunes(region, communes, provinces) {
   return communes.filter(commune => ids.has(commune.provinceId)).map(commune => commune.name)
 }
 
-export function giftAddress(value, communes, provinces) {
+export function deliveryAddress(value, communes, provinces) {
   const region = canonicalRegion(value?.region)
   const commune = localCommunes(region, communes, provinces).find(name => samePlace(name, value?.commune))
   const address = String(value?.address || '').trim()
   const addressExtra = String(value?.addressExtra || '').trim()
   const notes = String(value?.notes || '').trim()
+  if (!commune || address.length < 5 || address.length > 160 || addressExtra.length > 80 || notes.length > 200) return null
+  return {region, commune, address, addressExtra, notes}
+}
+
+export function giftAddress(value, communes, provinces) {
+  const address = deliveryAddress(value, communes, provinces)
   const recipientName = String(value?.recipientName || '').trim()
   const recipientPhone = String(value?.recipientPhone || '').trim()
-  if (!commune || address.length < 5 || address.length > 160 || addressExtra.length > 80 || notes.length > 200
-      || recipientName.length < 2 || recipientName.length > 90 || !/^\+?56\s?9(?:\s?\d){8}$/.test(recipientPhone)) return null
-  return {region, commune, address, addressExtra, notes, recipientName, recipientPhone}
+  if (!address || recipientName.length < 2 || recipientName.length > 90 || !/^\+?56\s?9(?:\s?\d){8}$/.test(recipientPhone)) return null
+  return {...address, recipientName, recipientPhone}
 }
 
 export function giftAddressLabel(address) {
-  return [address.address, address.addressExtra, address.commune, address.region].filter(Boolean).join(', ')
+  return [address?.address, address?.addressExtra, address?.commune, address?.region].filter(Boolean).join(', ')
 }
 
 export function normalizeGiftMessage(value) {

@@ -3473,3 +3473,9 @@ body.theme-dark .catalog-print-photo-options button:focus-visible{outline-color:
 @media(max-width:480px),(min-width:641px) and (max-width:760px){
   .drop-wall-enabled #app>header .gift-mobile-access{display:inline-flex}
 }
+
+.cart-gift-credit{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:12px 14px;border:1px solid var(--ds-border-control);border-radius:12px;background:var(--ds-surface-subtle);color:var(--ds-text-primary)}
+.cart-gift-credit small{display:block;margin-top:4px;font-size:13px}
+.cart-gift-credit button{min-height:44px;padding:0 5px;border:0;background:none;text-decoration:underline;font:700 14px var(--ds-font-body)}
+.cart-gift-credit button:focus-visible{outline:3px solid var(--ds-focus-ring);outline-offset:3px}
+body.theme-dark .cart-gift-credit{background:var(--ds-brand-primary);color:var(--ds-text-inverse);border-color:var(--ds-text-inverse)}

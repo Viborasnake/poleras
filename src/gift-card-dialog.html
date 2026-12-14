@@ -1,28 +1,79 @@
 <dialog id="gift-card-dialog" class="gift-dialog" aria-labelledby="gift-title">
   <div class="commerce-head gift-dialog-head">
-    <div>
-      <span class="eyebrow">DROSKA · REGALOS</span>
-      <h2 id="gift-title" tabindex="-1" autofocus>Crea una gift card</h2>
-    </div>
+    <h2 id="gift-title" tabindex="-1" autofocus>Gift cards</h2>
     <button type="button" class="commerce-close close-button ds-icon-button" data-close aria-label="Cerrar gift cards"><span aria-hidden="true"></span></button>
   </div>
   <div class="gift-scroll">
-    <p id="gift-status" class="gift-status" role="status">Estamos cargando las gift cards…</p>
+    <div id="gift-paths" class="gift-paths">
+      <button type="button" class="gift-path" data-gift-view="create" aria-labelledby="gift-create-label" aria-describedby="gift-create-description">
+        <span class="gift-path-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false"><path d="M4 11v9h16v-9M12 7v13M3 7h18v4H3zM12 7H8.5A2.5 2.5 0 1 1 11 4.5L12 7Zm0 0h3.5A2.5 2.5 0 1 0 13 4.5L12 7Z"/></svg>
+        </span>
+        <span class="gift-path-copy">
+          <strong id="gift-create-label">Crear gift card</strong>
+          <span id="gift-create-description">Elige cuánto regalar. Envíala por correo o guárdala para después.</span>
+        </span>
+        <span class="gift-path-arrow" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </span>
+      </button>
+      <button type="button" class="gift-path" data-gift-view="activate" aria-labelledby="gift-activate-label" aria-describedby="gift-activate-description">
+        <span class="gift-path-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V6Z"/><path d="m9 12 2 2 4-4"/></svg>
+        </span>
+        <span class="gift-path-copy">
+          <strong id="gift-activate-label">Activar gift card</strong>
+          <span id="gift-activate-description">Ingresa el código que recibiste, revisa su monto y agrégalo al carro.</span>
+        </span>
+        <span class="gift-path-arrow" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </span>
+      </button>
+    </div>
+    <button type="button" class="gift-link" id="gift-back" hidden>← Volver a Gift cards</button>
+    <form id="gift-activate" class="gift-activate" aria-labelledby="gift-activation-title" hidden>
+      <div class="gift-activate-intro">
+        <span class="gift-activate-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V6Z"/><path d="m9 12 2 2 4-4"/></svg>
+        </span>
+        <div>
+          <h3 id="gift-activation-title">Activa tu gift card</h3>
+          <p id="gift-activation-help">Encuentra el código en el correo de tu regalo.</p>
+        </div>
+      </div>
+      <div class="gift-activate-lookup" id="gift-activation-lookup">
+        <label for="gift-activation-code">Código de tu gift card
+          <input id="gift-activation-code" class="ds-field" placeholder="REGALO-…" aria-describedby="gift-activation-help gift-activation-status" required maxlength="31" spellcheck="false" autocomplete="off" autocapitalize="characters">
+        </label>
+        <button type="submit" class="ds-cta ds-cta--md">Consultar monto <span aria-hidden="true">→</span></button>
+      </div>
+      <p id="gift-activation-status" class="gift-activate-status" role="status"></p>
+      <section id="gift-activation-result" class="gift-panel gift-activate-result" aria-labelledby="gift-activation-balance" hidden>
+        <h4 id="gift-activation-balance" tabindex="-1">Monto disponible para productos <strong id="gift-activation-amount"></strong></h4>
+        <p id="gift-activation-shipping"></p>
+        <div class="gift-activate-actions">
+          <button type="button" id="gift-preload" class="ds-cta ds-cta--md">Cargar en el carro <span aria-hidden="true">→</span></button>
+          <button type="button" id="gift-activation-reset" class="gift-link">Consultar otro código</button>
+        </div>
+      </section>
+    </form>
+    <p id="gift-status" class="gift-status" role="status" hidden></p>
     <p id="gift-preview-notice" class="gift-panel gift-preview-notice" role="status" hidden></p>
     <section id="gift-receipt" aria-labelledby="gift-receipt-title" hidden></section>
     <form id="gift-form" class="gift-layout" hidden>
       <div class="gift-editor">
-        <ol class="gift-steps" aria-label="Pasos para crear una gift card">
-          <li data-gift-step="products" aria-current="step">1. Productos</li>
-          <li data-gift-step="delivery">2. Despacho y pago</li>
-        </ol>
         <div class="gift-step-heading">
-          <h3 id="gift-step-title" tabindex="-1">Elige qué quieres regalar</h3>
-          <p id="gift-step-help">Hasta cuatro productos, con un estampado frontal por gift card.</p>
+          <span class="gift-create-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false"><path d="M4 11v9h16v-9M12 7v13M3 7h18v4H3zM12 7H8.5A2.5 2.5 0 1 1 11 4.5L12 7Zm0 0h3.5A2.5 2.5 0 1 0 13 4.5L12 7Z"/></svg>
+          </span>
+          <div>
+            <h3 id="gift-create-heading" tabindex="-1">Elige el monto</h3>
+            <p>Se canjea en una sola compra de productos. El despacho va por separado. Quien hace el pedido paga cualquier diferencia.</p>
+          </div>
         </div>
         <div id="gift-items"></div>
         <button class="ds-cta-ghost ds-cta--sm" id="gift-add" type="button">+ Añadir otra gift card</button>
-        <section class="gift-panel gift-buyer" id="gift-buyer" hidden>
+        <section class="gift-panel gift-buyer">
           <h4>Tu comprobante</h4>
           <label for="gift-email">Correo del comprador</label>
           <input class="ds-field" required maxlength="254" id="gift-email" type="email" autocomplete="email" aria-describedby="gift-email-help">
@@ -32,44 +83,50 @@
       <aside class="gift-panel gift-summary" aria-labelledby="gift-summary-title">
         <h3 id="gift-summary-title">Resumen del regalo</h3>
         <dl aria-live="polite" aria-atomic="true">
-          <div><dt>Gift cards</dt><dd id="gift-subtotal">—</dd></div>
-          <div><dt>Despacho obligatorio</dt><dd id="gift-shipping">Por calcular</dd></div>
-          <div class="gift-total"><dt>Total</dt><dd id="gift-total">Por calcular</dd></div>
+          <div><dt>Monto de la gift card</dt><dd id="gift-subtotal">—</dd></div>
+          <div><dt>Costo de despacho</dt><dd id="gift-shipping">Sin agregar</dd></div>
+          <div class="gift-total"><dt>Total a pagar</dt><dd id="gift-total">—</dd></div>
         </dl>
-        <div class="gift-actions">
-          <button class="ds-cta ds-cta--md" id="gift-continue" type="button">Continuar a despacho <span aria-hidden="true">→</span></button>
-          <button class="ds-cta ds-cta--md" id="gift-pay" type="submit" hidden>Ir a Mercado Pago</button>
-          <button class="gift-link" id="gift-edit-products" type="button" hidden>Editar productos</button>
-        </div>
-        <p id="gift-payment-help" hidden>Los códigos quedan disponibles después de que Mercado Pago confirme el pago.</p>
+        <div class="gift-payment-provider"><img src="/mercado-pago-logo.svg" alt="Mercado Pago" width="100" height="41"></div>
+        <button class="ds-cta ds-cta--md" id="gift-pay" type="submit">Ir a Mercado Pago</button>
+        <p id="gift-payment-help">Los códigos quedan disponibles cuando Mercado Pago confirma el pago.</p>
         <p class="gift-error" id="gift-error" role="alert" hidden></p>
       </aside>
     </form>
   </div>
+  <template id="gift-other-amount-icon">
+    <svg viewBox="0 0 24 24" focusable="false"><path d="m14 6 4 4M4 20l4-.8L20 7.2 16.8 4 4.8 16Z"/></svg>
+  </template>
+  <template id="gift-amount-icon">
+    <svg viewBox="0 0 24 24" focusable="false"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V6Z"/><path d="m9 12 2 2 4-4"/></svg>
+  </template>
   <template id="gift-item-template">
     <fieldset class="gift-panel gift-item">
       <legend></legend>
       <button class="gift-link gift-remove" data-remove type="button">Quitar</button>
       <div class="gift-model-grid" role="group"></div>
-      <div class="gift-delivery" hidden>
-        <p class="gift-product-line"><strong data-selected-model></strong><span data-selected-price></span></p>
-        <div class="gift-address">
-          <h4>Dirección de despacho</h4>
-          <div class="gift-fields">
-            <label>Nombre de quien recibe<input class="ds-field" name="recipientName" autocomplete="off" required maxlength="90" minlength="2"></label>
-            <label>Celular de entrega<input class="ds-field" name="recipientPhone" type="tel" inputmode="tel" placeholder="+56 9 1234 5678" required pattern="\+?56\s?9(\s?\d){8}"></label>
-            <label>Región<select class="ds-field" name="region" required></select></label>
-            <label>Comuna<select class="ds-field" name="commune" required disabled></select></label>
-            <label class="gift-field-wide">Calle y número<input class="ds-field" name="address" required minlength="5" maxlength="160"></label>
-          </div>
-          <details class="gift-extras"><summary>Agregar departamento o indicaciones</summary>
-            <div class="gift-fields">
-              <label>Depto., casa u oficina<input class="ds-field" name="addressExtra" maxlength="80"></label>
-              <label>Indicaciones de entrega<input class="ds-field" name="notes" maxlength="200"></label>
-            </div>
-          </details>
+      <label data-custom-amount hidden>Monto en pesos chilenos
+        <input class="ds-field" name="amount" type="number" inputmode="numeric" step="1" disabled>
+        <small data-custom-example></small>
+      </label>
+      <div class="gift-delivery">
+        <label class="gift-shipping-option">
+          <span class="gift-setting-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M2 7h12v10H9m-4 0H2V7Zm12 4h4l4 4v2h-3m-4 0h-1"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg></span>
+          <span class="gift-setting-copy">Pagar también el despacho <small>Opcional · costo del transportista</small></span>
+          <input type="checkbox" name="includeDelivery">
+        </label>
+        <div class="gift-address" data-gift-address hidden>
+          <label>Región<select name="region" class="ds-field" required disabled></select></label>
+          <label>Comuna<select name="commune" class="ds-field" required disabled></select></label>
+          <label>Calle y número<input name="street" class="ds-field" minlength="5" maxlength="160" required disabled></label>
+          <small>Usamos esta dirección para cotizar. Quien recibe puede indicar otra al hacer el pedido.</small>
+          <output data-shipping-quote>Completa la dirección para calcular el despacho.</output>
         </div>
-        <label>¿Cómo quieres entregar la gift card?
+        <label class="gift-email-option">
+          <span class="gift-setting-heading">
+            <span class="gift-setting-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
+            ¿Cómo quieres entregar la gift card?
+          </span>
           <select class="ds-field" name="method">
             <option value="save">Guardarla para después</option>
             <option value="auto">Que Droska la envíe por correo</option>

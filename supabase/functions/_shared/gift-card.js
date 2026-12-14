@@ -1,5 +1,5 @@
-import {giftAddress, samePlace} from './delivery-address.js'
-import {canonicalModelCode, normalizeVariantRows, variantPriceForPurchase} from './variant-selection.js'
+import {deliveryAddress, giftAddress, samePlace} from './delivery-address.js'
+import {bodyCommerceReady, canonicalModelCode, normalizeVariantRows, variantPriceForPurchase} from './variant-selection.js'
 import {normalizePrintPrices} from './print-pricing.js'
 import {quoteShipping} from './shipping.js'
 
@@ -9,7 +9,57 @@ export const GIFT_MODELS = {
   basic: 'Polera clásica', woman: 'Polera mujer', over: 'Polera oversize', kid: 'Polera infantil', tote: 'Totebag',
 }
 export const GIFT_METHODS = ['auto', 'manual', 'save']
+export const GIFT_MAX_AMOUNT = 2147483647
 export const validGiftEmail = value => typeof value === 'string' && value.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(value)
+export const validGiftAmount = value => Number.isSafeInteger(value) && value > 0 && value <= GIFT_MAX_AMOUNT
+
+export function giftAmountConfig(rows) {
+  const names = {...GIFT_MODELS, ...(bodyCommerceReady ? {body:'Body bebé'} : {})}
+  const variants = normalizeVariantRows(rows).filter(variant => variant.priceClp > 0 && Object.hasOwn(names, variant.modelCode))
+  if (!variants.length) return {minimum: 0, options: []}
+  const minimum = Math.min(...variants.map(variant => variant.priceClp))
+  const products = Object.entries(names).flatMap(([model, name]) => {
+    const prices = variants.filter(variant => variant.modelCode === model).map(variant => variant.priceClp)
+    return prices.length ? [{model, name, value: Math.min(...prices), maxValue: Math.max(...prices)}] : []
+  })
+  const base = products.find(product => product.model === 'basic')
+  const kids = products.find(product => product.model === 'kid')
+  const tote = products.find(product => product.model === 'tote')
+  const catalog = [
+    ...(tote ? [{id:tote.value === minimum ? 'minimum' : 'tote', model:tote.model, label:'Regala una tote', value:tote.value, from:tote.maxValue > tote.value}] : []),
+    ...(kids ? [{id:'kid', model:kids.model, label:'Regala una polera de niño', value:kids.maxValue}] : []),
+    ...(base ? [{id:'catalog', model:base.model, label:'Regala una polera de adulto', value:base.value, from:base.maxValue > base.value}] : []),
+  ]
+  const alternatives = kids ? [25000, 35000, 50000] : [15000, 25000, 35000, 50000]
+  const presetPrices = [...(tote?.value === minimum ? [] : [minimum]), ...alternatives.filter(value => value > minimum)]
+  const options = [...catalog, ...presetPrices.map(value => ({id: value === minimum ? 'minimum' : String(value), value}))]
+    .sort((first, second) => first.value - second.value)
+  return {minimum, options, products}
+}
+
+export function giftAmountExample(value, config) {
+  const products = config?.products || []
+  const basic = products.find(product => product.model === 'basic')
+  const oversize = products.find(product => product.model === 'over')
+  if (oversize && value >= 2 * oversize.value) return {model:'over', text:'2 poleras oversize'}
+  if (basic && value >= 2 * basic.value) return {model:'basic', text:'2 poleras clásicas'}
+  const example = products.filter(product => product.value <= value).sort((first, second) => second.value - first.value)[0]
+  if (basic?.value === example?.value && basic) return {model:'basic', text:'una polera clásica'}
+  return example ? {model:example.model, text:`${example.model === 'body' ? 'un' : 'una'} ${example.name.toLowerCase()}`} : null
+}
+
+export function giftAmountFor(item, config) {
+  if (!config?.minimum) return 0
+  const value = item?.amountOption === 'custom' ? item?.amount : config.options.find(option => option.id === item?.amountOption)?.value
+  return validGiftAmount(value) && value >= config.minimum ? value : 0
+}
+
+export function giftShippingFor(item, communes, provinces) {
+  if (item?.includeDelivery !== true) return {shipping: 0}
+  const destination = deliveryAddress(item.destination, communes, provinces)
+  if (!destination) return null
+  return {destination, shipping: quoteShipping('delivery', destination.region).amount}
+}
 
 export function giftProducts(rows, settings) {
   const frontPrint = normalizePrintPrices(settings).front_large_clp
@@ -23,32 +73,48 @@ export function giftProducts(rows, settings) {
   })
 }
 
-export function quoteGiftCards(items, products, communes, provinces) {
+export function quoteGiftCards(items, products, communes, provinces, amounts) {
   if (!Array.isArray(items) || items.length < 1 || items.length > GIFT_LIMIT) return null
   const lines = []
   for (const item of items) {
-    const product = products.find(product => product.model === item?.model)
-    const destination = giftAddress(item?.destination, communes, provinces)
     const method = item?.method
     const email = method === 'save' ? '' : String(item?.email || '').trim()
-    if (!product || !destination || !GIFT_METHODS.includes(method) || (method !== 'save' && !validGiftEmail(email))) return null
+    if (!GIFT_METHODS.includes(method) || (method !== 'save' && !validGiftEmail(email))) return null
+    if (item.amountOption) {
+      const value = giftAmountFor(item, amounts)
+      const shipping = giftShippingFor(item, communes, provinces)
+      if (!value || !shipping) return null
+      lines.push({kind: 'amount', name: 'Gift card Droska', value, ...shipping, method, email})
+      continue
+    }
+    const product = products.find(product => product.model === item.model)
+    const destination = giftAddress(item.destination, communes, provinces)
+    if (!product || !destination) return null
     lines.push({...product, destination, shipping: quoteShipping('delivery', destination.region).amount, method, email})
   }
+  const subtotal = lines.reduce((sum, line) => sum + line.value, 0)
+  const shipping = lines.reduce((sum, line) => sum + line.shipping, 0)
+  if (!validGiftAmount(subtotal + shipping)) return null
   return {
     lines,
-    subtotal: lines.reduce((sum, line) => sum + line.value, 0),
-    shipping: lines.reduce((sum, line) => sum + line.shipping, 0),
-    total: lines.reduce((sum, line) => sum + line.value + line.shipping, 0),
+    subtotal, shipping, total: subtotal + shipping,
   }
 }
 
 export function giftCheckoutProblem(line, {items, subtotal, fulfillment, shippingAddress}) {
+  if (!Number.isSafeInteger(subtotal) || subtotal <= 0) return 'Revisa el precio de los productos de tu pedido.'
+  if (line.kind === 'amount') return ''
   if (!Array.isArray(items) || items.length !== 1 || items[0]?.quantity !== 1 || canonicalModelCode(items[0].modelCode) !== line.model)
     return `Este regalo cubre una unidad de ${line.name}. Deja solo ese producto en el carro.`
-  if (fulfillment !== 'delivery' || !['region', 'commune', 'address', 'addressExtra'].every(field =>
+  if (fulfillment !== 'delivery') return 'Elige despacho a domicilio para canjear tu gift card.'
+  if (!['region', 'commune', 'address', 'addressExtra'].every(field =>
     samePlace(line.destination[field], shippingAddress?.[field])))
     return 'Elige despacho y usa la dirección indicada en tu gift card.'
-  if (!Number.isSafeInteger(subtotal) || subtotal <= 0 || subtotal > line.value)
-    return 'Esta configuración supera lo cubierto por el regalo. Prueba con un solo estampado frontal y sin extras.'
   return ''
+}
+
+export function priceGiftRedemption(line, subtotal, fulfillment, region, quantity) {
+  const shipping = line.kind === 'amount' ? quoteShipping(fulfillment, region, quantity).amount : line.shipping
+  const discount = line.kind === 'amount' ? Math.min(subtotal, line.value) + Math.min(shipping, line.shipping) : Math.min(subtotal + shipping, line.value + line.shipping)
+  return {shipping, discount, total: subtotal + shipping - discount}
 }
