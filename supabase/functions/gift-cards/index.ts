@@ -3,6 +3,8 @@ import { communes, provinces } from 'npm:@clregions/data@1.0.0/array'
 import { GIFT_CODE, giftAmountConfig, giftProducts, quoteGiftCards, validGiftEmail } from '../_shared/gift-card.js'
 import { deliverGiftEmails, giftCodeDetails, giftEmailsAvailable, mayCheckGiftPayment, recordGiftPayment, releasedGiftCards } from '../_shared/gift-payment.ts'
 
+import { giftAdminLedger } from '../_shared/gift-admin-ledger.ts'
+
 const headers = {
   'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -36,6 +38,10 @@ Deno.serve(async request => {
   try {
     if (request.method === 'GET') return json({ ...await quoteCatalog(), checkoutAvailable })
     const body = await request.json().catch(() => null)
+    if (body?.action === 'admin-ledger') {
+      const result = await giftAdminLedger(request, admin, url, body)
+      return json(result.body, result.status)
+    }
     if (body?.action === 'account') {
       const token = /^Bearer (\S+)$/i.exec(request.headers.get('Authorization') || '')?.[1]
       if (!token) return json({ error: 'Inicia sesión para ver tus gift cards.' }, 401)

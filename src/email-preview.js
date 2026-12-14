@@ -2,6 +2,7 @@ import './design-system.css';
 import './email-preview.css';
 import {buildAdminOrderNotice, buildOrderEmail} from '../supabase/functions/_shared/order-email.ts';
 import {emailQuoteMarkup} from '../supabase/functions/_shared/direct-quote-email.js';
+import {giftBuyerEmail,giftRecipientEmail} from '../supabase/functions/_shared/gift-email.js';
 import confirmationHtml from '../supabase/email-templates/confirm-signup.html?raw';
 import recoveryHtml from '../supabase/email-templates/reset-password.html?raw';
 
@@ -27,6 +28,16 @@ const quote = {
   seller: {name: 'Droska', email: 'taller@example.test'},
 };
 const authTemplate = (subject, html) => () => ({subject, html, source: 'Plantilla de Supabase Auth guardada en el repositorio. El envío depende de la plantilla configurada en ese servicio.'});
+const presentDelivery = {
+  ...delivery,
+  shipping_address: {...delivery.shipping_address, gift_recipient: {
+    name: 'Sofía', phone: '+56912345678', message: 'Que disfrutes tu regalo. ¡Feliz cumpleaños!',
+  }},
+};
+const giftCard = {
+  kind: 'amount', name: 'Gift card Droska', value: 16990, shipping: 3990, method: 'auto',
+  email: 'sofia@example.test', code: 'REGALO-000000000000000000000000', message: '¡Feliz cumpleaños!',
+};
 const groups = [
   ['Pedidos con despacho', [
     ['Pedido ingresado', order('submitted')],
@@ -35,6 +46,11 @@ const groups = [
     ['Pedido preparado', order('ready')],
     ['En despacho', order('shipped')],
     ['Entregado', order('delivered')],
+  ]],
+  ['Regalos y gift cards', [
+    ['Pago de un pedido para regalo', order('gift_payment_approved', presentDelivery)],
+    ['Comprobante de gift card para el comprador', () => giftBuyerEmail({total_clp: 20980}, [giftCard])],
+    ['Gift card para quien recibe', () => giftRecipientEmail(giftCard, site)],
   ]],
   ['Pedidos con retiro', [
     ['Pedido ingresado', order('submitted', pickup)],
