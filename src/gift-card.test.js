@@ -51,15 +51,15 @@ test('el canje solo cubre una unidad del modelo y la dirección comprada',()=>{
   assert.deepEqual(priceGiftRedemption(card,higherSubtotal,'delivery',destination.region,1),{shipping:3990,discount:card.value+3990,total:1010});
 });
 
-test('los montos incluyen el producto más barato, la polera base y cuatro alternativas',()=>{
+test('los seis montos sugeridos se calculan con las variantes activas del catálogo',()=>{
   const amounts = giftAmountConfig([variant('basic',16990,16990),variant('tote',10990,10990),variant('over',21990,21990),
     variant('kid',12990,12990,'S'),variant('kid',14990,14990,'L'),{...variant('kid',19990,19990,'XL'),active:false}]);
   assert.equal(amounts.minimum,10990);
-  assert.deepEqual(amounts.options.map(option=>option.value),[10990,14990,16990,25000,35000,50000]);
+  assert.deepEqual(amounts.options.map(option=>option.value),[10990,14990,16990,21990,33980,43980]);
   assert.deepEqual(amounts.options.slice(0,3).map(({id,label})=>[id,label]),[
-    ['minimum','Regala una tote'],['kid','Regala una polera de niño'],['catalog','Regala una polera de adulto'],
+    ['tote','Regala una tote'],['kid','Regala una polera de niño'],['catalog','Regala una polera de adulto'],
   ]);
-  assert.equal(amounts.options.find(option=>option.id==='kid').from,undefined);
+  assert.equal(amounts.options.find(option=>option.id==='kid').from,false);
   assert.deepEqual(giftAmountExample(10990,amounts),{model:'tote',text:'una totebag'});
   assert.deepEqual(giftAmountExample(16990,amounts),{model:'basic',text:'una polera clásica'});
   assert.deepEqual(giftAmountExample(50000,amounts),{model:'over',text:'2 poleras oversize'});
@@ -75,6 +75,29 @@ test('los montos incluyen el producto más barato, la polera base y cuatro alter
   assert.deepEqual(priceGiftRedemption(card,10990,'pickup','',1),{shipping:0,discount:10990,total:0});
   const email=giftRecipientEmail({...card,code:'REGALO-1234567890ABCDEF12345678'},'https://example.test');
   assert.match(email.text,/costo del transportista se calcula y paga/i);
+});
+
+test('los cambios de precio actualizan las opciones y el mínimo sin alterar su identidad',()=>{
+  const amounts=giftAmountConfig([
+    variant('tote',12990,12990),variant('basic',18990,18990),variant('basic',20990,18990,'L'),
+    variant('over',25990,25990),variant('kid',14990,14990,'S'),variant('kid',16990,16990,'L'),
+  ]);
+  assert.equal(amounts.minimum,12990);
+  assert.deepEqual(Object.fromEntries(amounts.options.map(({id,value})=>[id,value])),{
+    tote:12990,kid:16990,catalog:18990,oversize:25990,'basic-pair':37980,'oversize-pair':51980,
+  });
+  assert.equal(amounts.options.find(option=>option.id==='basic-pair').from,true);
+  const lessExpensiveChild=giftAmountConfig([variant('kid',7990,7990),variant('kid',14990,14990,'L')]);
+  assert.equal(lessExpensiveChild.minimum,7990);
+  assert.deepEqual(lessExpensiveChild.options.map(({id,value})=>[id,value]),[['minimum',7990],['kid',14990]]);
+});
+
+test('requiere volver a revisar si cambia el monto de una tarjeta aunque el total coincida',()=>{
+  const updated=giftAmountConfig([variant('basic',17000,17000),variant('tote',12000,12000)]);
+  const stale=[{amountOption:'catalog',expectedAmount:18000,method:'save'}, {amountOption:'tote',expectedAmount:11000,method:'save'}];
+  const current=[{...stale[0],expectedAmount:17000}, {...stale[1],expectedAmount:12000}];
+  assert.equal(quoteGiftCards(stale,[],communes,provinces,updated),null);
+  assert.equal(quoteGiftCards(current,[],communes,provinces,updated).total,29000);
 });
 
 test('el envío opcional se cobra por separado y se descuenta solo del envío final',()=>{

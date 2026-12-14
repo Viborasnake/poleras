@@ -27,6 +27,10 @@ const activationResult = $('#gift-activation-result')
 const activationSubmit = activation.querySelector('[type="submit"]')
 const preload = $('#gift-preload')
 const back = $('#gift-back')
+const emailHelp = $('#gift-email-help')
+const paymentHelp = $('#gift-payment-help')
+const emailHelpText = emailHelp.textContent
+const paymentHelpText = paymentHelp.textContent
 const storagePrefix = 'droska-gift-payment/'
 const canPreview = import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 const giftModelFamilies = {basic:'men', over:'men', woman:'women', kid:'kids', body:'body', tote:'tote'}
@@ -50,8 +54,7 @@ async function invoke(options) {
   const details = await error.context?.json?.().catch(() => null)
   if (details?.amounts) {
     amounts = details.amounts
-    for (const row of items.children) renderAmounts(row)
-    renderSummary()
+    refreshAmounts()
   }
   throw new Error(details?.error || 'No pudimos comunicarnos con la tienda. Intenta nuevamente.')
 }
@@ -88,6 +91,18 @@ function renderAmounts(card) {
   const input = card.querySelector('[name="amount"]')
   input.min = amounts.minimum
   input.max = GIFT_MAX_AMOUNT
+}
+
+function refreshAmounts() {
+  const focused = document.activeElement
+  const grid = focused?.closest('.gift-model-grid')
+  for (const row of items.children) renderAmounts(row)
+  renderSummary()
+  if (grid && items.contains(grid)) {
+    const radios = [...grid.querySelectorAll('input[type="radio"]')]
+    const next = radios.find(radio => radio.value === focused.value) || radios[0]
+    next?.focus({preventScroll:true})
+  }
 }
 
 function addCard(focus = false) {
@@ -195,8 +210,11 @@ form.onsubmit = async event => {
   if (busy || !checkoutAvailable) return
   alert.hidden = true
   const email = buyer.value.trim()
-  const cards = Array.from(items.children, readItem)
-  const incomplete = cards.findIndex(item => !giftAmountFor(item, amounts))
+  const cards = Array.from(items.children, card => {
+    const item = readItem(card)
+    return {...item, expectedAmount: giftAmountFor(item, amounts)}
+  })
+  const incomplete = cards.findIndex(item => !item.expectedAmount)
   const total = renderSummary()
   if (incomplete !== -1 || !validGiftAmount(total)) {
     alert.textContent = `Elige un monto válido por gift card, desde ${giftMoney(amounts.minimum)}.`
@@ -361,6 +379,7 @@ async function checkReceipt(token, repeats = 0, params = receiptParams) {
 
 async function loadCatalog() {
   let data
+  let nextPreview
   try {
     data = await invoke({method:'GET', timeout:4500})
   } catch (error) {
@@ -368,16 +387,22 @@ async function loadCatalog() {
   }
   if (canPreview && (!data?.checkoutAvailable || !data.amounts)) {
     const {createGiftCardPreview} = await import('./gift-card-preview.js')
-    preview = await createGiftCardPreview({supabase, amounts:data?.amounts, form, receipt, pay, alert,
+    nextPreview = await createGiftCardPreview({supabase, amounts:data?.amounts, form, receipt, pay, alert,
       onApprove: result => showReceipt(result, null, true)})
-    data = {amounts:preview.amounts, checkoutAvailable:true}
+    data = {amounts:nextPreview.amounts, checkoutAvailable:true}
   }
-  amounts = data.amounts
-  checkoutAvailable = data.checkoutAvailable
+  return {amounts:data.amounts, checkoutAvailable:data.checkoutAvailable, preview:nextPreview}
 }
 
-function renderCatalog() {
+function fetchCatalog() {
+  catalogRequest ??= loadCatalog().finally(() => { catalogRequest = undefined })
+  return catalogRequest
+}
+
+function renderCatalog(catalog) {
+  ({amounts,checkoutAvailable,preview} = catalog)
   if (!amounts?.options.length) {
+    form.hidden = true
     status.hidden = false
     status.textContent = 'No hay gift cards disponibles por ahora.'
     return
@@ -392,8 +417,14 @@ function renderCatalog() {
       showGiftRoute()
     }))
   }
-  $('#gift-preview-notice').hidden = !preview
+  const notice = $('#gift-preview-notice')
+  notice.hidden = !preview
+  if (preview) notice.textContent = `Modo de prueba local. Los pagos y correos son simulados.${preview.usesReferencePrices ? ' Mostramos precios de referencia.' : ''}`
+  pay.textContent = preview ? 'Ir al pago de prueba' : 'Ir a Mercado Pago'
+  emailHelp.textContent = preview ? 'Usa un correo de ejemplo para el comprobante de prueba.' : emailHelpText
+  paymentHelp.textContent = preview ? 'Los códigos de prueba aparecen al simular la aprobación.' : paymentHelpText
   if (!items.childElementCount) addCard()
+  else refreshAmounts()
   form.hidden = false
 }
 
@@ -416,18 +447,31 @@ function changeView(nextView) {
   back.focus()
   status.hidden = false
   status.textContent = 'Estamos cargando los montos…'
-  catalogRequest ??= loadCatalog()
-  void catalogRequest.then(() => {
-    if (view !== 'create') return
-    renderCatalog()
+  void fetchCatalog().then(catalog => {
+    if (!giftDialog.open || view !== 'create') return
+    renderCatalog(catalog)
     if (!form.hidden && document.activeElement === back) $('#gift-create-heading').focus()
   }).catch(error => {
-    catalogRequest = undefined
-    if (view !== 'create') return
+    if (!giftDialog.open || view !== 'create') return
     status.textContent = error.message
     status.append(' ', action('Intentar nuevamente', () => changeView('create')))
   })
 }
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !giftDialog.open || view !== 'create' || form.hidden || busy) return
+  const catalogSignature = catalog => JSON.stringify([catalog.amounts,catalog.checkoutAvailable,catalog.preview?.usesReferencePrices])
+  let catalog
+  try {
+    catalog = await fetchCatalog()
+  } catch { return }
+  if (giftDialog.open && view === 'create' && !busy &&
+      catalogSignature({amounts,checkoutAvailable,preview}) !== catalogSignature(catalog)) {
+    renderCatalog(catalog)
+    alert.textContent = 'Los montos de gift cards se actualizaron. Revisa tu selección antes de pagar.'
+    alert.hidden = false
+  }
+})
 
 function clearActivation() {
   activationRequest++

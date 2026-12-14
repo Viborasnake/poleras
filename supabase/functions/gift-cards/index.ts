@@ -118,7 +118,7 @@ Deno.serve(async request => {
     if (!validGiftEmail(email)) return json({ error: 'Ingresa un correo válido para recibir tu comprobante.' }, 400)
     const catalog = await quoteCatalog()
     const pricing = quoteGiftCards(body.items, catalog.products, communes, provinces, catalog.amounts)
-    if (!pricing || body.expectedTotal !== pricing.total) return json({ error: 'Revisa los montos vigentes y los correos de tus gift cards antes de continuar.', ...catalog }, 409)
+    if (!pricing || body.expectedTotal !== pricing.total) return json({ error: 'Revisa los montos vigentes y los datos de tus gift cards antes de continuar al pago.', ...catalog }, 409)
     const { error: upsertError } = await admin.from('gift_purchases').upsert({
       receipt_hash: receiptHash, buyer_email: email, lines: pricing.lines, total_clp: pricing.total,
     }, { onConflict: 'receipt_hash', ignoreDuplicates: true })

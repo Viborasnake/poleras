@@ -14,14 +14,8 @@ async function readPublishedAmounts(supabase) {
 }
 
 export async function createGiftCardPreview({supabase, amounts, form, receipt, pay, alert, onApprove}) {
-  const published = amounts?.minimum ? amounts : await readPublishedAmounts(supabase).catch(() => null)
-  const options = published?.minimum ? published : giftAmountConfig(referenceRows)
-  const notice = document.querySelector('#gift-preview-notice')
-  notice.textContent = `Modo de prueba local. Los pagos y correos son simulados.${published?.minimum ? '' : ' Mostramos precios de referencia.'}`
-  notice.hidden = false
-  pay.textContent = 'Ir al pago de prueba'
-  document.querySelector('#gift-email-help').textContent = 'Usa un correo de ejemplo para el comprobante de prueba.'
-  document.querySelector('#gift-payment-help').textContent = 'Los códigos de prueba aparecen al simular la aprobación.'
+  const published = amounts ?? await readPublishedAmounts(supabase).catch(() => null)
+  const options = published ?? giftAmountConfig(referenceRows)
 
   function openPayment(cards, expectedTotal) {
     const quote = quoteGiftCards(cards, [], communes, provinces, options)
@@ -63,5 +57,5 @@ export async function createGiftCardPreview({supabase, amounts, form, receipt, p
     heading.focus()
   }
 
-  return {amounts: options, openPayment}
+  return {amounts: options, usesReferencePrices: !published, openPayment}
 }

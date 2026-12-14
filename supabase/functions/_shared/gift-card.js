@@ -15,25 +15,29 @@ export const validGiftAmount = value => Number.isSafeInteger(value) && value > 0
 
 export function giftAmountConfig(rows) {
   const names = {...GIFT_MODELS, ...(bodyCommerceReady ? {body:'Body bebé'} : {})}
-  const variants = normalizeVariantRows(rows).filter(variant => variant.priceClp > 0 && Object.hasOwn(names, variant.modelCode))
+  const variants = normalizeVariantRows(rows).filter(variant => validGiftAmount(variant.priceClp) && Object.hasOwn(names, variant.modelCode))
   if (!variants.length) return {minimum: 0, options: []}
-  const minimum = Math.min(...variants.map(variant => variant.priceClp))
   const products = Object.entries(names).flatMap(([model, name]) => {
     const prices = variants.filter(variant => variant.modelCode === model).map(variant => variant.priceClp)
     return prices.length ? [{model, name, value: Math.min(...prices), maxValue: Math.max(...prices)}] : []
   })
-  const base = products.find(product => product.model === 'basic')
-  const kids = products.find(product => product.model === 'kid')
-  const tote = products.find(product => product.model === 'tote')
-  const catalog = [
-    ...(tote ? [{id:tote.value === minimum ? 'minimum' : 'tote', model:tote.model, label:'Regala una tote', value:tote.value, from:tote.maxValue > tote.value}] : []),
-    ...(kids ? [{id:'kid', model:kids.model, label:'Regala una polera de niño', value:kids.maxValue}] : []),
-    ...(base ? [{id:'catalog', model:base.model, label:'Regala una polera de adulto', value:base.value, from:base.maxValue > base.value}] : []),
+  const minimum = Math.min(...products.map(product => product.value))
+  const suggestions = [
+    {id:'tote', model:'tote', label:'Regala una tote'},
+    {id:'kid', model:'kid', label:'Regala una polera de niño', highest:true},
+    {id:'catalog', model:'basic', label:'Regala una polera de adulto'},
+    {id:'oversize', model:'over', label:'Alcanza para una polera oversize'},
+    {id:'basic-pair', model:'basic', label:'Alcanza para 2 poleras clásicas', quantity:2},
+    {id:'oversize-pair', model:'over', label:'Alcanza para 2 poleras oversize', quantity:2},
   ]
-  const alternatives = kids ? [25000, 35000, 50000] : [15000, 25000, 35000, 50000]
-  const presetPrices = [...(tote?.value === minimum ? [] : [minimum]), ...alternatives.filter(value => value > minimum)]
-  const options = [...catalog, ...presetPrices.map(value => ({id: value === minimum ? 'minimum' : String(value), value}))]
-    .sort((first, second) => first.value - second.value)
+  const options = suggestions.flatMap(({id, model, label, highest, quantity = 1}) => {
+    const product = products.find(item => item.model === model)
+    if (!product) return []
+    const value = quantity * (highest ? product.maxValue : product.value)
+    return validGiftAmount(value) ? [{id, model, label, value, from: !highest && product.maxValue > product.value}] : []
+  })
+  if (!options.some(option => option.value === minimum)) options.push({id:'minimum', value:minimum})
+  options.sort((first, second) => first.value - second.value)
   return {minimum, options, products}
 }
 
@@ -50,7 +54,8 @@ export function giftAmountExample(value, config) {
 
 export function giftAmountFor(item, config) {
   if (!config?.minimum) return 0
-  const value = item?.amountOption === 'custom' ? item?.amount : config.options.find(option => option.id === item?.amountOption)?.value
+  const option = item?.amountOption
+  const value = option === 'custom' ? item.amount : option === 'minimum' ? config.minimum : config.options.find(candidate => candidate.id === option)?.value
   return validGiftAmount(value) && value >= config.minimum ? value : 0
 }
 
@@ -83,7 +88,7 @@ export function quoteGiftCards(items, products, communes, provinces, amounts) {
     if (item.amountOption) {
       const value = giftAmountFor(item, amounts)
       const shipping = giftShippingFor(item, communes, provinces)
-      if (!value || !shipping) return null
+      if (!value || !shipping || (item.expectedAmount !== undefined && item.expectedAmount !== value)) return null
       lines.push({kind: 'amount', name: 'Gift card Droska', value, ...shipping, method, email})
       continue
     }
