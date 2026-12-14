@@ -130,3 +130,15 @@ test('los correos sin invitación válida mantienen un acceso a la cuenta', () =
   assert.doesNotMatch(email.html, /encuesta\.html|Responder encuesta/);
   assert.doesNotMatch(email.text, /encuesta/);
 });
+
+test('el comprobante de un regalo identifica al destinatario y conserva el detalle de despacho',()=>{
+  const shipping_address={...deliveryDetails.shipping_address,gift_recipient:{name:'Martina Ruiz',phone:'+56 9 1234 5678',message:'¡Feliz cumpleaños!\nDe parte de <Ana>.'}};
+  const email=buildOrderEmail('Ana','52','gift_payment_approved','https://droska.frontbook.cl',false,{...deliveryDetails,shipping_address});
+  assert.match(email.subject,/Recibimos el pago de tu regalo/);
+  assert.match(email.text,/Recibe el regalo: Martina Ruiz/);
+  assert.match(email.text,/Av\. Siempre Viva 123/);
+  assert.match(email.html,/Celular de entrega: \+56 9 1234 5678/);
+  assert.match(email.text,/Mensaje para quien recibe: ¡Feliz cumpleaños!\nDe parte de <Ana>\./);
+  assert.match(email.html,/Mensaje para quien recibe: ¡Feliz cumpleaños!<br>De parte de &lt;Ana&gt;\./);
+  assert.match(email.html,/\$3\.990/);
+});

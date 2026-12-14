@@ -1,3 +1,5 @@
+import { GIFT_CODE, giftCheckoutProblem } from '../_shared/gift-card.js'
+import { giftCodeDetails } from '../_shared/gift-payment.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
 
 const corsHeaders = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type'}
@@ -11,6 +13,17 @@ Deno.serve(async request=>{
   const body=await request.json().catch(()=>({})),code=String(body.code||'').trim().toUpperCase(),subtotal=Math.max(0,Number(body.subtotal||0))
   if(!code||!subtotal)return json({error:'Ingresa un cupón válido.'},400)
   const admin=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}})
+  if (GIFT_CODE.test(code)) {
+    try {
+      const gift = await giftCodeDetails(admin, code)
+      if (!gift?.approved || gift.coupon.used_count > 0) return json({error:'La gift card no está disponible o ya fue canjeada.'},409)
+      const problem = giftCheckoutProblem(gift.line, {...body, subtotal})
+      if (problem) return json({error:problem},409)
+      return json({code, gift: true, discountClp: subtotal + gift.line.shipping, shippingClp: gift.line.shipping, label: 'Gift card aplicada · despacho incluido'})
+    } catch {
+      return json({error:'No pudimos revisar la gift card. Intenta nuevamente.'},503)
+    }
+  }
   const {data:coupon,error}=await admin.from('coupons').select('*').eq('code',code).eq('active',true).maybeSingle()
   if(error||!coupon)return json({error:'El cupón no existe o no está activo.'},404)
   const now=Date.now()

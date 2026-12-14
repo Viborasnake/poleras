@@ -4,6 +4,7 @@ import { BANK_TRANSFER_WINDOW_MINUTES, bankTransferDeadlineLabel, isBankTransfer
 
 export const orderEmailLabels: Record<string, string> = {
   submitted: 'Pedido ingresado',
+  gift_payment_approved: 'Pago recibido',
   quoted: 'Cotización disponible',
   awaiting_deposit: 'Pago pendiente',
   paid: 'Pedido ingresado',
@@ -59,8 +60,8 @@ const htmlEntities: Record<string, string> = {
 export const escapeHtml = (value: unknown) => String(value || '').replace(/[&<>"']/g, char => htmlEntities[char] || char)
 type OrderEmailItem = { name_snapshot?: string; quantity?: number; unit_price_clp?: number; line_total_clp?: number; print_sides?: string; print_configuration?: Record<string, unknown> }
 type PaymentInstructions = { transfer?: { holder?: string; bank?: string; account_type?: string; account_number?: string; rut?: string; email?: string }; transfer_due_at?: string; mercado_pago_url?: string }
-type OrderDelivery = { fulfillment?: string; region?: string; commune?: string; address?: string; address_extra?: string; delivery_notes?: string }
-type OrderEmailDetails = { items?: OrderEmailItem[]; subtotal_clp?: number; shipping_clp?: number; discount_clp?: number; total_clp?: number; coupon_code?: string; shipping_address?: OrderDelivery; price_snapshot?: Record<string, unknown>; payment_instructions?: PaymentInstructions; orderEdited?: boolean; creative?: boolean; request_details?: string; quote_message?: string; adminNotice?: boolean; referenceCount?: number; surveyToken?: string; surveyIdempotency?: boolean }
+type OrderDelivery = { fulfillment?: string; region?: string; commune?: string; address?: string; address_extra?: string; delivery_notes?: string; gift_recipient?: { name?: string; phone?: string; message?: string } }
+type OrderEmailDetails = { items?: OrderEmailItem[]; subtotal_clp?: number; shipping_clp?: number; discount_clp?: number; total_clp?: number; coupon_code?: string; shipping_address?: OrderDelivery; price_snapshot?: Record<string, unknown>; payment_instructions?: PaymentInstructions; orderEdited?: boolean; creative?: boolean; request_details?: string; quote_message?: string; adminNotice?: boolean; referenceCount?: number; surveyToken?: string; surveyIdempotency?: boolean; giftPaymentReceipt?: boolean }
 function paymentLink(value?: string) {
   if (!value) return ''
   try {
@@ -101,9 +102,9 @@ function orderDetails(details: OrderEmailDetails = {}) {
   const deliveryText = delivery.fulfillment === 'pickup'
     ? ['Entrega: Retiro coordinado']
     : delivery.fulfillment === 'delivery'
-      ? ['Entrega: Despacho a domicilio', `Dirección: ${[delivery.address, delivery.address_extra, delivery.commune, delivery.region].filter(Boolean).join(', ') || 'Por confirmar'}`, delivery.delivery_notes && `Indicaciones: ${delivery.delivery_notes}`].filter(Boolean) as string[]
+      ? ['Entrega: Despacho a domicilio', delivery.gift_recipient?.name && `Recibe el regalo: ${delivery.gift_recipient.name}`, delivery.gift_recipient?.phone && `Celular de entrega: ${delivery.gift_recipient.phone}`, `Dirección: ${[delivery.address, delivery.address_extra, delivery.commune, delivery.region].filter(Boolean).join(', ') || 'Por confirmar'}`, delivery.delivery_notes && `Indicaciones: ${delivery.delivery_notes}`, delivery.gift_recipient?.message && `Mensaje para quien recibe: ${delivery.gift_recipient.message}`].filter(Boolean) as string[]
       : delivery.fulfillment ? ['Entrega: Por coordinar'] : []
-  const deliveryHtml = deliveryText.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;padding:12px 14px;background:#F5F2FF;border-radius:10px;color:#262920;font-size:12px;line-height:1.55"><tr><td><strong style="display:block;margin-bottom:5px;color:#6A529C;font-size:10px;letter-spacing:1.4px;text-transform:uppercase">Entrega</strong>${deliveryText.map((line,index)=>`${index ? '' : '<b>'}${escapeHtml(line.replace(/^Entrega:\s*/,''))}${index ? '' : '</b>'}<br>`).join('')}</td></tr></table>` : ''
+  const deliveryHtml = deliveryText.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;padding:12px 14px;background:#F5F2FF;border-radius:10px;color:#262920;font-size:12px;line-height:1.55"><tr><td><strong style="display:block;margin-bottom:5px;color:#6A529C;font-size:10px;letter-spacing:1.4px;text-transform:uppercase">Entrega</strong>${deliveryText.map((line,index)=>`${index ? '' : '<b>'}${escapeHtml(line.replace(/^Entrega:\s*/,'')).replace(/\n/g,'<br>')}${index ? '' : '</b>'}<br>`).join('')}</td></tr></table>` : ''
   const payment = details.payment_instructions || {}
   const transfer = isBankTransferExpired(payment.transfer_due_at) ? {} : payment.transfer || {}
   const transferLines = [transfer.holder && `Titular: ${transfer.holder}`, transfer.bank && `Banco: ${transfer.bank}`, transfer.account_type && `Tipo de cuenta: ${transfer.account_type}`, transfer.account_number && `Número de cuenta: ${transfer.account_number}`, transfer.rut && `RUT: ${transfer.rut}`, transfer.email && `Email: ${transfer.email}`].filter(Boolean) as string[]
@@ -121,6 +122,12 @@ function copyFor(status: string, pickup: boolean) {
       title: 'Recibimos tu pedido.',
       body: 'Ya tenemos tus datos y los detalles de tu pedido. Nuestro equipo lo revisará antes de comenzar a prepararlo.',
       action: 'Revisar mi pedido',
+    },
+    gift_payment_approved: {
+      subject: 'Recibimos el pago de tu regalo',
+      title: 'Tu regalo está pagado.',
+      body: 'Mercado Pago confirmó tu compra. Revisaremos el pedido antes de preparar el regalo para su despacho.',
+      action: 'Ver mi pedido',
     },
     paid: {
       subject: 'Tu pedido fue ingresado',
@@ -177,7 +184,7 @@ export function buildOrderEmail(name: string, orderId: string, status: string, s
   const label = orderEmailLabels[status] || 'Actualización de pedido'
   const copy = copyFor(status, pickup)
   const steps = pickup ? pickupSteps : deliverySteps
-  const stepStatus = status === 'paid' ? 'submitted' : status
+  const stepStatus = ['paid','gift_payment_approved'].includes(status) ? 'submitted' : status
   const currentIndex = steps.findIndex(([key]) => key === stepStatus)
   const stepper = steps.map(([, stepLabel], index) => {
     const active = index === currentIndex
@@ -224,6 +231,7 @@ export async function sendOrderEmail(to: string, name: string, orderId: string, 
   const siteUrl = (Deno.env.get('SITE_URL') || 'https://droska.frontbook.cl').replace(/\/$/, '')
   const email = buildOrderEmail(name, orderId, status, siteUrl, pickup, details, await configuredWhatsAppNumber())
   const headers: Record<string, string> = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }
+  if (details.giftPaymentReceipt) headers['Idempotency-Key'] = `droska-order-gift/${orderId}`
   if (details.surveyIdempotency && details.surveyToken) headers['Idempotency-Key'] = `service-survey/${details.surveyToken}`
   const response = await fetch('https://api.resend.com/emails', { method: 'POST', headers, body: JSON.stringify({ from, to: [to], subject: email.subject, text: email.text, html: email.html }) })
   const payload = await response.json().catch(() => ({}))

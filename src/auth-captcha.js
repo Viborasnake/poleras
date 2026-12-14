@@ -33,7 +33,9 @@ export async function requestCaptchaToken(){
   try{widgetId=turnstile.render(dialog.querySelector('.auth-captcha-widget'),{
    sitekey:SITE_KEY,theme:'auto',appearance:'always',
    callback:token=>finish(token),
-   'error-callback':()=>finish(null,captchaError('No pudimos verificar la solicitud. Intenta nuevamente.')),
+   'error-callback':code=>finish(null,captchaError(String(code)==='110200'
+    ?'La verificación de seguridad no autoriza esta dirección web.'
+    :'No pudimos verificar la solicitud. Intenta nuevamente.')),
    'timeout-callback':()=>finish(null,captchaError('La verificación venció. Intenta nuevamente.')),
   })}catch(error){finish(null,captchaError('No pudimos iniciar la verificación de seguridad. Intenta nuevamente.'))}
  });

@@ -44,12 +44,14 @@ export function mountWhatsAppFlow({container,button,disclosure,busy=()=>false}){
  return mount({group,state:disclosure,steps:[{id:'contact',title:'Contacto',node}],finalButton:button,review,prefix:'whatsapp-contact-flow',busy});
 }
 
-export function mountCheckoutFlow({container,button,state,disclosure,regions,communesForRegion,samePlace,onConfirm=()=>{}}){
- const contact=container.querySelector('.fulfillment-contact'),fulfillment=container.querySelector('.fulfillment-picker'),details=container.querySelector('.fulfillment-details');
+export function mountCheckoutFlow({container,button,state,disclosure,regions,communesForRegion,samePlace,mandatoryDelivery=false,couponExpanded=false,onConfirm=()=>{}}){
+ const contact=container.querySelector('.fulfillment-contact'),fulfillment=container.querySelector('.fulfillment-picker,.gift-delivery-note'),details=container.querySelector('.fulfillment-details');
  if(!contact||!fulfillment)return null;
  contact.querySelector('#finish-contact-edit')?.remove();
  const group=groupBefore(fulfillment),contactNode=section(contact),fulfillmentNode=section(fulfillment);
- const steps=[{id:'contact',title:'Datos de contacto',node:contactNode},{id:'fulfillment',title:'Despacho o retiro',node:fulfillmentNode,choice:true,value:()=>state.fulfillment,summary:()=>state.fulfillment==='pickup'?'Retiro coordinado · Gratis':'Despacho a domicilio',valid:()=>['delivery','pickup'].includes(state.fulfillment)}];
+ const steps=[{id:'contact',title:'Datos de contacto',node:contactNode}];
+ if(mandatoryDelivery)group.before(fulfillmentNode);
+ else steps.push({id:'fulfillment',title:'Despacho o retiro',node:fulfillmentNode,choice:true,value:()=>state.fulfillment,summary:()=>state.fulfillment==='pickup'?'Retiro coordinado · Gratis':'Despacho a domicilio',valid:()=>['delivery','pickup'].includes(state.fulfillment)});
  if(state.fulfillment==='delivery'){
   const fields=details.querySelector('.delivery-fields'),region=fields.querySelector('#delivery-region').closest('label'),commune=fields.querySelector('#delivery-commune').closest('label');
   steps.push({id:'region',title:'Región',node:section(region),value:()=>state.region,summary:()=>state.region,valid:()=>regions.some(name=>samePlace(name,state.region)),error:'Selecciona una región de la lista.'});
@@ -58,12 +60,20 @@ export function mountCheckoutFlow({container,button,state,disclosure,regions,com
   fields.querySelector('#delivery-address-extra')?.closest('label')&&optional.append(fields.querySelector('#delivery-address-extra').closest('label'));
   fields.querySelector('#delivery-notes')?.closest('label')&&optional.append(fields.querySelector('#delivery-notes').closest('label'));
   fields.append(optional);
-  steps.push({id:'address',title:'Dirección de entrega',node:section(fields),value:()=>JSON.stringify([state.region,state.commune,state.address,state.addressExtra,state.deliveryNotes]),summary:()=>[state.address,state.addressExtra,state.deliveryNotes].filter(Boolean).join(' · ')});
+  steps.push({id:'address',title:'Dirección de entrega',node:section(fields),value:()=>JSON.stringify([state.region,state.commune,state.address,state.addressExtra,state.deliveryNotes,fields.querySelector('#gift-recipient-name')?.value,fields.querySelector('#gift-recipient-phone')?.value]),summary:()=>[state.address,state.addressExtra,state.deliveryNotes].filter(Boolean).join(' · ')});
  }
  const review=document.createElement('section');review.className='public-form-review';container.append(review);
  if(details)review.append(details);
- container.querySelectorAll('.shipping-quote,.shipping-calculation-note,.notice').forEach(node=>review.append(node));
- const coupon=container.querySelector('.checkout-coupon');if(coupon){const optional=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Tengo un cupón (opcional)';optional.append(summary,coupon);review.append(optional)}
- const title=document.createElement('h3');title.textContent='Revisa tu pedido';review.prepend(title);
+ container.querySelectorAll('.checkout-gift-message,.shipping-quote,.shipping-calculation-note,.notice').forEach(node=>review.append(node));
+ const coupon=container.querySelector('.checkout-coupon');
+ if(coupon){
+  const optional=document.createElement('details'),summary=document.createElement('summary');
+  optional.className='checkout-coupon-disclosure';
+  optional.open=couponExpanded;
+  summary.textContent='Tengo un cupón o gift card';
+  optional.append(summary,coupon);
+  review.append(optional);
+ }
+ const title=document.createElement('h3');title.tabIndex=-1;title.textContent='Revisa tu pedido';review.prepend(title);
  return mount({group,state:disclosure,steps,finalButton:button,review,prefix:'checkout-flow',onConfirm});
 }

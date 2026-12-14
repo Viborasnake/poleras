@@ -8,6 +8,10 @@ import * as products from '../supabase/functions/_shared/catalog-product-artwork
 import * as composition from '../supabase/functions/_shared/catalog-polera-prints.js';
 import * as variants from '../supabase/functions/_shared/variant-selection.js';
 import * as printing from '../supabase/functions/_shared/print-configuration.js';
+import * as gifts from '../supabase/functions/_shared/gift-card.js';
+import * as addresses from '../supabase/functions/_shared/delivery-address.js';
+import { quoteShipping } from '../supabase/functions/_shared/shipping.js';
+import { communes, provinces } from '@clregions/data/array';
 import { printPrice } from '../supabase/functions/_shared/print-pricing.js';
 import { bankTransferDeadline } from '../supabase/functions/_shared/bank-transfer.js';
 import { loadTransferAccount } from '../supabase/functions/_shared/transfer-account.js';
@@ -69,7 +73,7 @@ function checkoutFixture({ fee = 2990, designFee = null, subject = 'pets', files
   const sentEmails = [];
   let handler;
   vm.runInNewContext(code, {
-    ...catalog, ...products, ...composition, ...variants, ...printing, printPrice, bankTransferDeadline, loadTransferAccount,
+    ...catalog, ...products, ...composition, ...variants, ...printing, ...gifts, ...addresses, quoteShipping, communes, provinces, printPrice, bankTransferDeadline, loadTransferAccount,
     Deno: { serve: callback => { handler = callback; }, env: { get: key => ({ SUPABASE_URL: 'https://db.example.test', SUPABASE_SECRET_KEY: 'test', MERCADOPAGO_ACCESS_TOKEN: 'test', SITE_URL: 'https://shop.example.test' })[key] } },
     createClient: () => client,
     headPrivateDesign: async path => files.includes(path) ? { size: 2000 } : null,

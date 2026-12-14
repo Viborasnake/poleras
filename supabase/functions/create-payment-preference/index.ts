@@ -1,7 +1,12 @@
+import { communes, provinces } from 'npm:@clregions/data@1.0.0/array'
+import { GIFT_MESSAGE_LIMIT, giftAddress, normalizeGiftMessage } from '../_shared/delivery-address.js'
+import { GIFT_CODE, GIFT_LIMIT, GIFT_MODELS, giftCheckoutProblem } from '../_shared/gift-card.js'
+import { giftCodeDetails } from '../_shared/gift-payment.ts'
+import { quoteShipping } from '../_shared/shipping.js'
 import { catalogPoleraComposition, catalogChargeablePrints, catalogOrderConfiguration } from '../_shared/catalog-polera-prints.js'
 import { printPrice } from '../_shared/print-pricing.js'
 import {designProductArtworks,modelProductSlug} from '../_shared/catalog-product-artworks.js'
-import {bodyCommerceReady,normalizeVariantRows,resolveExactVariant,variantPriceForPurchase} from '../_shared/variant-selection.js'
+import {bodyCommerceReady,canonicalModelCode,normalizeVariantRows,resolveExactVariant,variantPriceForPurchase} from '../_shared/variant-selection.js'
 import {catalogPrintRates,catalogSurchargeOverrides,catalogReviewFee,catalogDesignForVariantSelection,catalogDesignRequiresCustomerImage,isCatalogPrintIncluded,isCatalogPhotoPurchase,isUnmodifiedCatalogItem} from '../_shared/catalog-personalization.js'
 import { bankTransferDeadline } from '../_shared/bank-transfer.js'
 import { loadTransferAccount } from '../_shared/transfer-account.js'
@@ -16,14 +21,6 @@ const models = new Set(['basic', 'woman', 'over', 'kids', 'kid', 'tote', 'body']
 const allowedSizeForModel = (_model: string, size: unknown) => typeof size === 'string' && size.trim().length > 0 && size.trim().length <= 40
 const sides = new Set(['front', 'back', 'both'])
 const hex = /^#[0-9a-f]{6}$/i
-const normalize = (value: unknown) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const shippingFor = (fulfillment: string, region: string, quantity: number) => {
-  if (fulfillment === 'pickup') return 0
-  const place = normalize(region)
-  const base = place.includes('metropolitana') ? 3990 : place.includes('valparaiso') || place.includes("o'higgins") ? 4990 : ['coquimbo', 'maule', 'nuble', 'biobio'].some(name => place.includes(name)) ? 5990 : ['araucania', 'rios', 'lagos'].some(name => place.includes(name)) ? 6990 : 7990
-  return base + Math.max(0, quantity - 1) * 1000
-}
-
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers })
   if (request.method !== 'POST' && request.method !== 'GET') return json({ error: 'Método no permitido.' }, 405)
@@ -35,13 +32,25 @@ Deno.serve(async request => {
   const { data: userData, error: userError } = await admin.auth.getUser(token)
   if (userError || !userData.user) return json({ error: 'La sesión no es válida.' }, 401)
   if (request.method === 'GET') return json({ bankTransferAvailable: Boolean(await loadTransferAccount(admin)) })
-  const body = await request.json().catch(() => null) as any, paymentMethod = body?.paymentMethod === 'transfer' ? 'transfer' : body?.paymentMethod === 'draft' ? 'draft' : 'mercado_pago'
+  const body = await request.json().catch(() => null) as any, paymentMethod = body?.paymentMethod === 'transfer' ? 'transfer' : body?.paymentMethod === 'draft' ? 'draft' : body?.paymentMethod === 'gift' ? 'gift' : 'mercado_pago'
   if (paymentMethod === 'mercado_pago' && (!mpToken || !siteUrl)) return json({ error: 'La integración de Mercado Pago no está configurada.' }, 500)
   const items = Array.isArray(body?.items) ? body.items : [], customer = body?.customer || {}, fulfillment = body?.fulfillment === 'pickup' ? 'pickup' : 'delivery'
   if (!items.length || items.length > 20 || !customer.firstName || !customer.lastName || !String(customer.email).includes('@') || !customer.phone) return json({ error: 'Faltan datos de contacto o productos.' }, 400)
   if (!bodyCommerceReady && items.some((item: any) => item.modelCode === 'body')) return json({ error: 'Los Bodys aún no están disponibles para compra.' }, 409)
   if (fulfillment === 'delivery' && (!body.shippingAddress?.region || !body.shippingAddress?.commune || !body.shippingAddress?.address)) return json({ error: 'Falta la dirección de despacho.' }, 400)
   if (items.some((item: any) => !models.has(item.modelCode) || !allowedSizeForModel(item.modelCode, item.size) || !sides.has(item.printSides) || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 20 || !hex.test(item.color || '') || (item.catalogDesignCustomerImage != null && typeof item.catalogDesignCustomerImage !== 'boolean') || (item.catalogDesignSlug && typeof item.catalogDesignSlug !== 'string') || (item.modelCode === 'tote' && (!['M', 'L'].includes(item.size) || item.printSides !== 'front')))) return json({ error: 'Uno de los productos no es válido.' }, 400)
+  const couponCode = String(body.couponCode || '').trim().toUpperCase()
+  const giftCode = GIFT_CODE.test(couponCode)
+  if (giftCode !== (paymentMethod === 'gift')) return json({ error: 'Confirma el canje desde el resumen de tu gift card.' }, 400)
+  const quantity = items.reduce((sum: number, item: any) => sum + item.quantity, 0)
+  const isGiftOrder = body.isGiftOrder === true
+  const giftDestination = isGiftOrder ? giftAddress(body.shippingAddress, communes, provinces) : null
+  if (isGiftOrder && (fulfillment !== 'delivery' || !giftDestination || quantity > GIFT_LIMIT ||
+      items.some((item: any) => !Object.hasOwn(GIFT_MODELS, canonicalModelCode(item.modelCode))))) {
+    return json({ error: 'El pedido de regalo requiere despacho, datos del destinatario y entre 1 y 4 poleras o totebags.' }, 400)
+  }
+  const giftMessage = giftDestination ? normalizeGiftMessage(body.shippingAddress.giftMessage) : ''
+  if (giftMessage === null) return json({ error: `Ingresa una dedicatoria válida de hasta ${GIFT_MESSAGE_LIMIT} caracteres.` }, 400)
   const printConfigurations = items.map((item: any) => normalizePrintConfiguration(item.printConfiguration, item.printSides))
 
 
@@ -148,17 +157,37 @@ Deno.serve(async request => {
     }
   })
 
-  const quantity = items.reduce((sum: number, item: any) => sum + item.quantity, 0), shipping = shippingFor(fulfillment, body.shippingAddress?.region || '', quantity)
-  if (body.shippingQuoteClp != null && Number(body.shippingQuoteClp) !== shipping) return json({ error: 'El valor del despacho cambió. Vuelve a calcularlo.' }, 409)
-  const couponCode = String(body.couponCode || '').trim().toUpperCase(); let coupon: any = null; let discount = 0
-  if (couponCode) { const { data } = await admin.from('coupons').select('*').eq('code', couponCode).eq('active', true).maybeSingle(); const now = Date.now(); if (!data || (data.starts_at && new Date(data.starts_at).getTime() > now) || (data.ends_at && new Date(data.ends_at).getTime() < now) || (data.max_uses !== null && data.used_count >= data.max_uses) || subtotal < data.min_subtotal_clp) return json({ error: 'El cupón ya no es válido para esta compra.' }, 409); coupon = data; discount = data.kind === 'percent' ? Math.floor(subtotal * data.value / 100) : data.value; if (data.max_discount_clp !== null) discount = Math.min(discount, data.max_discount_clp); discount = Math.min(subtotal, discount) }
-  const total = subtotal + shipping - discount, now = new Date().toISOString(), address = { fulfillment, customer: { first_name: String(customer.firstName).trim(), last_name: String(customer.lastName).trim(), email: String(customer.email).trim(), phone: String(customer.phone).trim() }, ...(fulfillment === 'delivery' ? { region: String(body.shippingAddress.region).trim(), commune: String(body.shippingAddress.commune).trim(), address: String(body.shippingAddress.address).trim(), address_extra: String(body.shippingAddress.addressExtra || '').trim(), delivery_notes: String(body.shippingAddress.notes || '').trim() } : {}) }
+  const destination = giftDestination || body.shippingAddress
+  const shipping = quoteShipping(fulfillment, destination?.region || '', quantity).amount
+  if (!giftCode && body.shippingQuoteClp != null && Number(body.shippingQuoteClp) !== shipping) return json({ error: 'El valor del despacho cambió. Vuelve a calcularlo.' }, 409)
+  let coupon: any = null; let discount = 0
+  if (couponCode && !giftCode) { const { data } = await admin.from('coupons').select('*').eq('code', couponCode).eq('active', true).maybeSingle(); const now = Date.now(); if (!data || (data.starts_at && new Date(data.starts_at).getTime() > now) || (data.ends_at && new Date(data.ends_at).getTime() < now) || (data.max_uses !== null && data.used_count >= data.max_uses) || subtotal < data.min_subtotal_clp) return json({ error: 'El cupón ya no es válido para esta compra.' }, 409); coupon = data; discount = data.kind === 'percent' ? Math.floor(subtotal * data.value / 100) : data.value; if (data.max_discount_clp !== null) discount = Math.min(discount, data.max_discount_clp); discount = Math.min(subtotal, discount) }
+  const total = subtotal + shipping - discount, now = new Date().toISOString(), address = { fulfillment, customer: { first_name: String(customer.firstName).trim(), last_name: String(customer.lastName).trim(), email: String(customer.email).trim(), phone: String(customer.phone).trim() }, ...(fulfillment === 'delivery' ? { region: String(destination.region).trim(), commune: String(destination.commune).trim(), address: String(destination.address).trim(), address_extra: String(destination.addressExtra || '').trim(), delivery_notes: String(destination.notes || '').trim() } : {}), ...(giftDestination ? { gift_recipient: { name: giftDestination.recipientName, phone: giftDestination.recipientPhone, ...(giftMessage ? { message: giftMessage } : {}) } } : {}) }
   const draftOrderId = Number.isSafeInteger(Number(body?.draftOrderId)) ? Number(body.draftOrderId) : null
   let order: any = null
   let draftUpdatedAt: string | undefined
   const petDetails = requestReferences.length ? { request_details: requestDetails.join('\n\n'), request_references: requestReferences } : {}
-  const priceSnapshot = { provider: paymentMethod === 'transfer' ? 'bank_transfer' : paymentMethod === 'draft' ? 'checkout_draft' : 'mercado_pago', purchase_type: purchaseType, flow_type: flowType, flow_types: flowTypes, quality_review_fee_clp: qualityReviewFee, surcharges_by_design: catalogSurchargeOverrides(designs.values()), shipping_calculated: true, shipping_quote_clp: shipping, coupon_code: coupon?.code || null }
+  const priceSnapshot = { provider: paymentMethod === 'transfer' ? 'bank_transfer' : paymentMethod === 'draft' ? 'checkout_draft' : 'mercado_pago', purchase_type: purchaseType, flow_type: flowType, flow_types: flowTypes, quality_review_fee_clp: qualityReviewFee, surcharges_by_design: catalogSurchargeOverrides(designs.values()), shipping_calculated: true, shipping_quote_clp: shipping, coupon_code: coupon?.code || null, ...(isGiftOrder ? { gift_order: true } : {}) }
   const orderEmailDetails = { items: prepared, subtotal_clp: subtotal, shipping_clp: shipping, discount_clp: discount, coupon_code: coupon?.code || undefined, total_clp: total, shipping_address: address, price_snapshot: priceSnapshot }
+  if (giftCode) {
+    try {
+      const gift = await giftCodeDetails(admin, couponCode)
+      if (!gift?.approved) return json({ error: 'La gift card ya no está disponible.' }, 409)
+      const problem = giftCheckoutProblem(gift.line, { items, subtotal, fulfillment, shippingAddress: destination })
+      if (problem) return json({ error: problem }, 409)
+      const { data: orderId, error } = await admin.rpc('redeem_gift_coupon', {
+        p_code: couponCode, p_user_id: userData.user.id, p_item: prepared[0], p_customer: address.customer,
+        p_price_snapshot: { ...priceSnapshot, coupon_code: couponCode, gift_order: true }, p_model: canonicalModelCode(items[0].modelCode),
+        p_order_details: petDetails,
+      })
+      if (error) throw error
+      if (!orderId) return json({ error: 'Esta gift card ya fue canjeada o dejó de estar disponible.' }, 409)
+      return json({ orderId, totalClp: 0, paymentMethod: 'gift' }, 201)
+    } catch (error) {
+      console.error('No pudimos canjear la gift card', error)
+      return json({ error: 'No pudimos canjear la gift card. Intenta nuevamente.' }, 503)
+    }
+  }
   if (draftOrderId) {
     const { data: existing, error: existingError } = await admin.from('orders').select('id,total_clp,status,price_snapshot,payment_instructions,updated_at').eq('id', draftOrderId).eq('user_id', userData.user.id).eq('request_type', 'purchase').eq('source', 'online').in('status', ['draft', 'submitted']).maybeSingle()
     if (existingError || !existing) return json({ error: 'El borrador de compra ya no está disponible.' }, 409)

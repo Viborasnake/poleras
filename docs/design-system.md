@@ -606,3 +606,13 @@ Las grillas de Cotizaciones separan los campos 18 px en vertical y 20 px entre c
 Al abrir el detalle del pedido, el título recibe foco programático y el resumen queda a la vista. El control de pago reserva espacio para su etiqueta completa en el pie; si falta ancho, las acciones pasan a otra fila. Los textos largos de la cotización de origen se muestran debajo de su etiqueta.
 
 La cotización comercial reutiliza la base crema y el encabezado de marca de los correos de Droska. Vista pública, HTML y PDF usan el mismo documento comercial, con el total en Lime/Ink. Las versiones públicas muestran el contenido en una columna de lectura, con los datos comerciales apilados en móvil y el enlace como único acceso compartido.
+
+### Regalos
+
+En el estudio, «Regalar esta polera» o «Regalar este totebag» usa un checkbox con etiqueta visible después del resumen. Cuando está marcado, el CTA conserva el producto elegido y lo añade como regalo. Datos y pago conserva los datos del comprador y pide el nombre, celular y dirección de quien recibe, con el despacho como única opción.
+
+En Datos y pago, el resumen usa la etiqueta Pink/Ink «Para regalo» junto a cada producto marcado. La revisión muestra el campo visible «Mensaje para quien recibe» como opcional y permite hasta 240 caracteres. Administración puede imprimir esa dedicatoria en una tarjeta para el interior del paquete.
+
+En «Crear una gift card», cada cupón tiene su propio producto, dirección y modalidad de correo. El resumen muestra los productos, la suma de sus despachos y el total. Se mantiene al costado en escritorio y sigue al formulario en móvil. La vista previa identifica el código como pendiente hasta la confirmación. Después del cobro, cada código queda junto a la dirección, el estado del correo y su acción para guardar o preparar el envío.
+
+El modo de prueba local lleva un aviso visible antes del formulario. El botón de pago y el comprobante identifican explícitamente la simulación.

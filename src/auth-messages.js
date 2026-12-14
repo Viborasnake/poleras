@@ -1,5 +1,6 @@
 export function authErrorMessage(error) {
   const message = String(error?.message || error || '').toLowerCase();
+  const code = error?.code;
 
   if (message.includes('invalid login credentials')) return 'El correo o la contraseña no son correctos.';
   if (message.includes('email not confirmed')) return 'Confirma tu correo antes de iniciar sesión.';
@@ -8,8 +9,8 @@ export function authErrorMessage(error) {
   }
   if (message.includes('user already registered')) return 'Ya existe una cuenta con este correo. Intenta iniciar sesión.';
   if (message.includes('password should be at least')) return 'La contraseña debe tener al menos 6 caracteres.';
-  if (message.includes('rate limit')) return 'Hiciste demasiados intentos. Espera un momento y vuelve a probar.';
-  if (message.includes('anonymous sign-ins are disabled')) {
+  if (code==='over_request_rate_limit'||message.includes('rate limit')) return 'Hiciste demasiados intentos. Espera un momento y vuelve a probar.';
+  if (code==='anonymous_provider_disabled'||message.includes('anonymous sign-ins are disabled')) {
     return 'El acceso como invitado no está disponible. Inicia sesión o crea una cuenta para continuar.';
   }
   if (message.includes('no pudimos iniciar la compra como invitado')) {

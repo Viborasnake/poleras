@@ -27,3 +27,6 @@ verify_jwt = false
 
 [functions.admin-sensitive-settings]
 verify_jwt = false
+
+[functions.gift-cards]
+verify_jwt = false

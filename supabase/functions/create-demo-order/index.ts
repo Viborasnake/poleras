@@ -1,3 +1,5 @@
+import { GIFT_CODE } from '../_shared/gift-card.js'
+import { quoteShipping } from '../_shared/shipping.js'
 import { catalogPoleraComposition, catalogChargeablePrints, catalogOrderConfiguration } from '../_shared/catalog-polera-prints.js'
 import { printPrice } from '../_shared/print-pricing.js'
 import {designProductArtworks,modelProductSlug} from '../_shared/catalog-product-artworks.js'
@@ -20,17 +22,7 @@ const allowedModels = new Set(['basic', 'woman', 'over', 'kid', 'kids', 'tote', 
 const allowedSizeForModel = (_model: string, size: unknown) => typeof size === 'string' && size.trim().length > 0 && size.trim().length <= 40
 const allowedSides = new Set(['front', 'back', 'both'])
 const hexColor = /^#[0-9a-f]{6}$/i
-const normalizedPlace = (value: unknown) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const shippingFor = (fulfillment: 'delivery' | 'pickup', region: string, quantity: number) => {
-  if (fulfillment === 'pickup') return 0
-  const place = normalizedPlace(region)
-  let base = 7990
-  if (place.includes('metropolitana')) base = 3990
-  else if (place.includes('valparaiso') || place.includes("o'higgins")) base = 4990
-  else if (['coquimbo', 'maule', 'nuble', 'biobio'].some(name => place.includes(name))) base = 5990
-  else if (['araucania', 'rios', 'lagos'].some(name => place.includes(name))) base = 6990
-  return base + Math.max(0, quantity - 1) * 1000
-}
+
 
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
@@ -130,9 +122,10 @@ Deno.serve(async request => {
   })
 
   const now = new Date().toISOString()
-  const shipping = shippingFor(fulfillment, String(body?.shippingAddress?.region || ''), items.reduce((sum: number, item: any) => sum + item.quantity, 0))
+  const shipping = quoteShipping(fulfillment, String(body?.shippingAddress?.region || ''), items.reduce((sum: number, item: any) => sum + item.quantity, 0)).amount
   if (body?.shippingQuoteClp !== undefined && body.shippingQuoteClp !== null && Number(body.shippingQuoteClp) !== shipping) return json({ error: 'El valor del despacho cambió. Vuelve a calcularlo antes de pagar.' }, 409)
   const couponCode = String(body?.couponCode || '').trim().toUpperCase()
+  if (GIFT_CODE.test(couponCode)) return json({ error: 'Canjea tu gift card desde el checkout.' }, 400)
   let coupon: any = null
   let discount = 0
   if (couponCode) {

@@ -27,8 +27,11 @@ import {supabase,SUPABASE_URL,initialStoreSettings,localSignOutOptions,useDropWa
 import { applyStoreSettings, defaultStoreSettings } from './store-settings.js';
 import { authErrorMessage } from './auth-messages.js';
 import {authWithCaptcha,requestCaptchaToken,signInAnonymouslyWithCaptcha} from './auth-captcha.js';
+import {checkoutIdentity} from './checkout-auth.js';
 import { PRINT_POLICY, PRINT_EXTRAS_CLP, QUALITY_ADJUSTMENT_CLP as DEFAULT_QUALITY_ADJUSTMENT_CLP, checkResolution, orderTotal } from './print-check.js';
 import { quoteShipping } from './shipping.js';
+import {GIFT_MESSAGE_LIMIT,chileRegions,localCommunes,samePlace} from '../supabase/functions/_shared/delivery-address.js';
+import {GIFT_CODE,GIFT_LIMIT} from '../supabase/functions/_shared/gift-card.js';
 import { collections as fallbackCollections, categories as fallbackCategories, catalogDesigns as fallbackCatalogDesigns, filterCatalog, artworkUrl, catalogAssetUrl, designCountLabel, loadCatalog, normalizeSampleColor, compareCatalogPriority, collectionsWithDesigns, storefrontPetCollection } from './catalog.js';
 import { catalogCollectionDialogPath, catalogCollectionPath, catalogDesignPath, catalogProductPath } from './catalog-routes.js';
 import { shareLink } from './share.js';
@@ -97,6 +100,7 @@ const savedCatalogContext=loadSavedData(CATALOG_DRAFT_KEY);
 const savedFullName=savedCustomerDetails.name||'';
 const savedNameParts=savedFullName.trim().split(/\s+/).filter(Boolean);
 const state={mode:'choose',kind:['basic','woman','over','kids','body','tote'].includes(savedDraftDetails.kind)?savedDraftDetails.kind:'basic',size:savedDraftDetails.size||'M',color:savedDraftDetails.color||'#ffffff',image:'',images:{front:'',back:''},files:{front:'',back:''},uploadFiles:{front:null,back:null},cloudSaved:{front:false,back:false},additionalPrints:[],activePrintId:null,references:[],uploaded:false,isDefault:true,file:'',catalogDesign:null,catalogDesignSlug:null,step:1,assessment:null,assessments:{front:null,back:null},printSide:'front',printSides:[],printScale:1,printConfigurations:{front:defaultPrintSideConfiguration('front'),back:defaultPrintSideConfiguration('back')},printAdjustmentsOpen:false,checking:false,checkingSide:'',artworkTone:'',qualityAccepted:false,qualityReview:false,customIdea:'',customName:'',customEmail:'',customPhone:'',customSubmitted:false,customChannel:null,creativeRequestId:crypto.randomUUID(),creativeOrderId:null,email:savedCustomerDetails.email||savedDraftDetails.email||'',firstName:savedCustomerDetails.firstName||savedDraftDetails.firstName||savedNameParts[0]||'',lastName:savedCustomerDetails.lastName||savedDraftDetails.lastName||savedNameParts.slice(1).join(' '),name:savedFullName,phone:savedCustomerDetails.phone||savedDraftDetails.phone||'',region:savedCustomerDetails.region||savedDraftDetails.region||'',address:savedCustomerDetails.address||savedDraftDetails.address||'',addressExtra:savedCustomerDetails.addressExtra||savedDraftDetails.addressExtra||'',commune:savedCustomerDetails.commune||savedDraftDetails.commune||'',deliveryNotes:savedCustomerDetails.deliveryNotes||savedDraftDetails.deliveryNotes||'',fulfillment:'delivery',shippingQuote:null,couponCode:'',couponDiscount:0,couponLabel:'',editingContact:false,checkoutReady:false,checkoutAsGuest:false,checkoutDraftId:Number.isSafeInteger(Number(savedDraftDetails.checkoutDraftId))?Number(savedDraftDetails.checkoutDraftId):null,cartItemId:null};
+state.checkoutDraftUserId=savedDraftDetails.checkoutDraftUserId||null;
 state.catalogDesignCustomerImage=Boolean(savedCatalogContext.catalogDesignCustomerImage);
 state.catalogDesignPurchaseMode=savedCatalogContext.catalogDesignPurchaseMode||(state.catalogDesignCustomerImage?'personalized':'base');
 state.catalogDesignName=savedCatalogContext.catalogDesignName||null;
@@ -107,8 +111,28 @@ state.printConfigurations={front:normalizePrintSideConfiguration(savedDraftDetai
 state.additionalPrints=(Array.isArray(savedDraftDetails.additionalPrints)?savedDraftDetails.additionalPrints:[]).slice(0,PRINT_MAX_LAYERS-1).map((item,index)=>{const side=item?.side==='back'?'back':'front';return {id:/^[a-z0-9-]{1,64}$/i.test(String(item?.id||''))?String(item.id):`extra-${index+1}`,side,configuration:normalizePrintSideConfiguration(item?.configuration,side),image:'',fileName:String(item?.fileName||''),file:null,assessment:null,checking:false}});
 state.printScale=Number(state.printConfigurations[state.printSide].scale)||PRINT_SIZE_SCALE[state.printConfigurations[state.printSide].size];
 let checkoutScrollSnapshot=null;
+let giftSelection=false,giftCoupon=false;
+let giftRecipientName='',giftRecipientPhone='',giftMessage='',giftCheckoutAddress=null;
+let giftCodeFromLink=/^#regalo=(REGALO-[0-9A-F]{24})$/.exec(location.hash)?.[1]||'';
+if(giftCodeFromLink)history.replaceState(null,'',`${location.pathname}${location.search}#catalogo`);
+const isGiftCheckout=()=>cart.some(item=>item.isGift===true);
+const addressKeys=['region','commune','address','addressExtra','deliveryNotes'];
+function checkoutAddress(){
+ if(state.fulfillment!=='delivery')return null;
+ return {region:state.region,commune:state.commune,address:state.address,addressExtra:state.addressExtra,notes:state.deliveryNotes,
+  ...(isGiftCheckout()?{recipientName:giftRecipientName,recipientPhone:giftRecipientPhone,giftMessage}:{})};
+}
+function clearCheckoutCoupon(){
+ state.couponCode='';state.couponDiscount=0;state.couponLabel='';giftCoupon=false;
+}
+
 function syncFullName(){state.name=[state.firstName,state.lastName].filter(Boolean).join(' ')}
-function storeCustomerDetails(){syncFullName();saveForFifteenDays(CUSTOMER_DETAILS_KEY,{email:state.email,firstName:state.firstName,lastName:state.lastName,name:state.name,phone:state.phone,region:state.region,commune:state.commune,address:state.address,addressExtra:state.addressExtra,deliveryNotes:state.deliveryNotes})}
+function storeCustomerDetails(){
+ syncFullName();
+ const personalAddress=isGiftCheckout()||giftCoupon||giftCodeFromLink?loadSavedData(CUSTOMER_DETAILS_KEY)||{}:state;
+ saveForFifteenDays(CUSTOMER_DETAILS_KEY,{email:state.email,firstName:state.firstName,lastName:state.lastName,name:state.name,phone:state.phone,
+  ...Object.fromEntries(addressKeys.map(key=>[key,personalAddress[key]||'']))});
+}
 const garmentSizes=['S','M','L'];
 const adultShirtKinds=new Set(['basic','over','woman']);
 let productSizeCatalog=createProductSizeCatalog();
@@ -194,10 +218,7 @@ function reconcileVariant(preferredColor=null,announce=false){
  state.color=chosen?.color||normalizeVariantColor(previous)||'#ffffff';state.variantId=chosen?.id||null;
  if(announce&&previous&&previous!==state.color&&!chosen)toast('No hay colores disponibles para esta combinación.','error');
 }
-const chileRegions=['Arica y Parinacota','Tarapacá','Antofagasta','Atacama','Coquimbo','Valparaíso','Metropolitana de Santiago','O’Higgins','Maule','Ñuble','Biobío','La Araucanía','Los Ríos','Los Lagos','Aysén','Magallanes'];
-const chileRegionIds={'Arica y Parinacota':'15','Tarapacá':'01','Antofagasta':'02','Atacama':'03','Coquimbo':'04','Valparaíso':'05','Metropolitana de Santiago':'13','O’Higgins':'06','Maule':'07','Ñuble':'16','Biobío':'08','La Araucanía':'09','Los Ríos':'14','Los Lagos':'10','Aysén':'11','Magallanes':'12'};
-const samePlace=(a,b)=>String(a).localeCompare(String(b),'es',{sensitivity:'base'})===0;
-function communesForRegion(regionName){const matchedRegion=chileRegions.find(region=>samePlace(region,regionName));const regionId=chileRegionIds[matchedRegion];if(!regionId)return communes.map(commune=>commune.name);const provinceIds=new Set(provinces.filter(province=>province.regionId===regionId).map(province=>province.id));return communes.filter(commune=>provinceIds.has(commune.provinceId)).map(commune=>commune.name)}
+function communesForRegion(region){return region?localCommunes(region,communes,provinces):communes.map(commune=>commune.name)}
 const money=n=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(n);
 const priceLabel=value=>value==null?'Precio por confirmar':`Desde ${money(value)}`;
 function studioOptionPrice(price,design,kind){
@@ -214,7 +235,7 @@ function addBusinessDays(start,days){const date=new Date(start.getFullYear(),sta
 const estimatedDate=()=>addBusinessDays(new Date(),state.fulfillment==='delivery'?7:5);
 function canQuoteCurrentShipping(){if(state.fulfillment==='pickup')return true;const region=chileRegions.find(item=>samePlace(item,state.region.trim())),commune=region&&communesForRegion(region).find(item=>samePlace(item,state.commune.trim()));return Boolean(region&&commune&&state.address.trim())}
 function recalculateShippingQuote(){if(!canQuoteCurrentShipping()){state.shippingQuote=null;return false}state.shippingQuote=quoteShipping(state.fulfillment,state.region,cart.reduce((sum,item)=>sum+item.quantity,0));return true}
-function invalidateShippingQuote(){state.shippingQuote=null;const next=document.querySelector('#next');if(state.step===3&&next)next.textContent='Recalcular despacho'}
+function invalidateShippingQuote(){if(giftCoupon)clearCheckoutCoupon();state.shippingQuote=null;const next=document.querySelector('#next');if(state.step===3&&next)next.textContent='Recalcular despacho'}
 const estimatedDateLabel=()=>new Intl.DateTimeFormat('es-CL',{weekday:'long',day:'numeric',month:'long'}).format(estimatedDate());
 // Safari/iOS puede presentar ciertos símbolos Unicode como emoji. Usamos
 // equivalentes ASCII para los iconos decorativos y de acción.
@@ -227,7 +248,7 @@ function normalizeTextSymbols(root=document){
 }
 document.querySelector('#app').innerHTML=`
 <div class="announcement" data-store-announcement><span class="announcement-message"><span data-store-announcement-text>🛍️ ¡Compra por WhatsApp disponible!</span><svg class="announcement-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 14.3 9.7 22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3L12 2Z"/></svg></span><span class="announcement-origin" data-store-announcement-origin>Hecho a tu pinta, en 🇨🇱 Chile.</span></div>
-<header><a class="logo" href="#" aria-label="Polerama inicio">polerama<span>✳</span></a><nav><button type="button" class="product-nav-direct" data-bring-design>Trae tu diseño</button></nav><button class="nav-cta ds-cta ds-cta--sm" data-start="ready">Crear mi polera ↗</button></header>
+<header><a class="logo" href="#" aria-label="Polerama inicio">polerama<span>✳</span></a><nav><button type="button" class="product-nav-direct" data-bring-design>Trae tu diseño</button><a class="product-nav-direct" href="/gift-card.html">Gift cards</a></nav><a class="gift-mobile-access" href="/gift-card.html">Gift cards</a><button class="nav-cta ds-cta ds-cta--sm" data-start="ready">Crear mi polera ↗</button></header>
 <main>${useDropWall?`<section class="drop-intro" aria-labelledby="drop-title"><div class="drop-intro-decor" aria-hidden="true"><div class="hero-editorial-rail drop-head-rail--right"><span>✦</span><b>HECHA A TU PINTA</b><i></i></div></div><div><span class="eyebrow"><i></i> REGALOS CON PERSONALIDAD</span><h1 id="drop-title">Regalos que dicen:<br><span>pensé en ti.</span><b aria-hidden="true"><svg viewBox="0 0 100 100"><path d="M50 4v92M4 50h92M17 17l66 66M83 17 17 83"/></svg></b></h1><p class="drop-intro-subtitle">Para cumpleaños, fechas especiales o un regalo porque sí.</p></div><span class="drop-style-note" aria-hidden="true">CERO<br>DISEÑOS<br>ABURRIDOS.</span><div class="drop-intro-aside"><button type="button" class="drop-create-card" data-start="ready"><span class="drop-create-eyebrow">¿TIENES UNA IDEA?</span><span class="drop-create-title">Trae tu<br> diseño</span><span class="drop-create-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></svg></span><svg class="drop-create-rays" viewBox="0 0 44 44" aria-hidden="true"><path d="m12 15 3-11m8 16 9-9M27 30l12-1"/></svg></button></div></section><div class="ticker"><span>TU FOTO</span> ✳ <span>TU IDEA</span> ✳ <span>TU DISEÑO DE IA</span> ✳ <span>TU POLERA</span> ✳ <span>TU FOTO</span> ✳ <span>TU IDEA</span> ✳ <span>TU DISEÑO DE IA</span> ✳</div>
 `:`<section class="hero"><div class="hero-copy"><span class="eyebrow"><i></i> PARA IDEAS QUE NO CABEN EN UN CATÁLOGO</span><h1>Tu idea<br>favorita,<br><span>puesta.</span><svg class="hero-star" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 0l9 33 27-20-19 28 33 9-33 9 19 28-27-20-9 33-9-33-28 20 20-28L0 50l33-9-20-28 28 20Z" fill="#dfff6b" stroke="#242720" stroke-width="2"/></svg></h1><p>Tu mascota, ese recuerdo, una idea muy tuya.<br>Lo convertimos en la polera que solo tú tienes.</p><button class="button dark" data-start="ready">Dale forma a tu idea <span>↗</span></button><div class="hero-note"><span class="mini-faces">☺ ☻ ☺</span><span>Diseñada por ti. Creada contigo.</span></div></div>
 <div class="hero-art"><div class="art-grid"></div><span class="art-label">EL LIENZO ERES TÚ</span><div class="bubble">Esta puede ser tu mascota <span aria-hidden="true"><svg viewBox="0 0 70 90" role="img"><path d="M8 8 C50 12, 65 32, 57 55 C52 69, 43 76, 31 78" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M19 64 L30 79 L43 66" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div><img class="hero-static-image" src="/hero-customization-v2.png" width="1254" height="1254" alt="Foto de un perro convertida en un diseño sobre una polera personalizada" fetchpriority="high" decoding="async"><button class="hero-personalize" data-start="ready">＋ Agrega tu diseño</button><div class="floating-chip pink">ÚNICA.<br>COMO TÚ. <span>✷</span></div><div class="floating-chip cream"><span>✧</span> Cero poleras aburridas.</div><div class="art-bottom"><span>FOTO A POLERA · HECHA A TU PINTA</span><span>↙ HECHA A TU PINTA</span></div></div></section>
@@ -241,7 +262,7 @@ document.querySelector('#app').innerHTML=`
   <div class="footer-brand"><a class="logo" href="#">polerama<span>✳</span></a><p>Ideas que se llevan puestas.<br>Diseñadas contigo, hechas en Chile.</p></div>
   <nav class="footer-catalog" aria-label="Catálogo indexable"></nav>
   <div class="footer-contact"><span>¿TIENES UNA IDEA?</span><strong>Hagámosla polera.</strong><a class="whatsapp-link" data-store-whatsapp href="https://wa.me/56965217926" target="_blank" rel="noreferrer">Escríbeme por WhatsApp <span aria-hidden="true">↗</span></a><a data-store-support-email class="store-support-email" hidden></a></div>
-  <div class="footer-bottom"><a href="/models/oversized-tshirt/ATTRIBUTION.txt" target="_blank" rel="noopener">Modelo oversize: kylelhb · CC BY 4.0</a><span>Hecho con personalidad en Chile. © ${new Date().getFullYear()}</span><a class="footer-how-link" href="#caminos">Cómo funciona <span aria-hidden="true">↗</span></a></div>
+  <div class="footer-bottom"><a href="/models/oversized-tshirt/ATTRIBUTION.txt" target="_blank" rel="noopener">Modelo oversize: kylelhb · CC BY 4.0</a><span>Hecho con personalidad en Chile. © ${new Date().getFullYear()}</span><a href="/gift-card.html">Crear gift card</a><a class="footer-how-link" href="#caminos">Cómo funciona <span aria-hidden="true">↗</span></a></div>
 </footer>
 <dialog id="studio"><div class="dialog-header"><a class="logo" href="#">polerama<span>✳</span></a><span>TU ESTUDIO CREATIVO</span><button class="icon-btn close-button" data-close aria-label="Cerrar estudio"><span aria-hidden="true"></span></button></div><div class="studio-body"><div class="preview"><div id="reference-panel"></div><div id="live-preview" hidden><span class="eyebrow">UNA VISTA A TU PRÓXIMA FAVORITA</span><div id="viewer"><div class="shirt preview-fallback"><div class="shirt-neck"></div><img alt="Tu diseño sobre la polera" hidden/></div></div><button type="button" class="viewer-fullscreen-trigger" id="open-fullscreen-viewer" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg><span>Ver diseño en grande</span></button></div><section id="checkout-cart-preview" class="checkout-cart-preview" hidden></section></div><div class="studio-controls"><div class="steps" aria-label="Progreso del diseño"></div><form id="design-form"><div id="step-content"></div><div class="form-navigation"><button type="button" id="back" class="small-button">Volver</button><button type="submit" class="button dark" id="next">Siguiente</button></div><p class="checkout-progress" id="checkout-progress" role="status" aria-live="polite" hidden></p></form></div></div></dialog>
 <dialog id="fullscreen-viewer" class="fullscreen-viewer-dialog" aria-labelledby="fullscreen-viewer-title"><header class="fullscreen-viewer-header"><div><span class="eyebrow">VISTA DE DISEÑO</span><h2 id="fullscreen-viewer-title">Tu diseño en detalle</h2></div><button type="button" class="fullscreen-viewer-close" id="close-fullscreen-viewer" aria-label="Cerrar vista ampliada"></button></header><div id="fullscreen-viewer-canvas" class="fullscreen-viewer-canvas"><span>Preparando vista…</span></div><div class="fullscreen-viewer-toolbar" aria-label="Controles de vista"><div class="fullscreen-zoom-controls"><button type="button" id="fullscreen-zoom-out" aria-label="Alejar el diseño">−</button><output id="fullscreen-zoom-status" aria-live="polite">0%</output><button type="button" id="fullscreen-zoom-in" aria-label="Acercar el diseño">+</button></div><button type="button" id="fullscreen-reset-view" class="fullscreen-reset-view">Restablecer</button></div><p class="fullscreen-viewer-hint">Arrastra para girar la prenda. Usa los controles para acercar el diseño.</p></dialog>
@@ -409,7 +430,7 @@ function clearExpiredConfirmationLink(){
 const currentProductConfig=()=>catalogProducts.find(product=>product.slug===modelProductSlug(state.kind))||{slug:modelProductSlug(state.kind),purchase_method:'inherit',active:true};
 const currentPurchaseType=()=>purchaseTypeFor(state);
 const isCatalogPhotoCheckout=()=>isCatalogPhotoPurchase(selectedCatalogDesign(),state.catalogDesignCustomerImage);
-const currentPurchaseMethod=()=>isCatalogPhotoCheckout()?'cart':effectivePurchaseMethod({product:currentProductConfig(),settings:storefrontSettings,purchaseType:currentPurchaseType()});
+const currentPurchaseMethod=()=>isCatalogPhotoCheckout()||state.kind!=='body'&&(giftSelection||giftCodeFromLink)?'cart':effectivePurchaseMethod({product:currentProductConfig(),settings:storefrontSettings,purchaseType:currentPurchaseType()});
 const ideaRequestMethod=()=>state.customChannel||currentPurchaseMethod();
 async function createWhatsAppOrder({requestType='purchase',customer,idea='',product=null,details=''}){
  let {data:{session}}=await supabase.auth.getSession();
@@ -448,7 +469,7 @@ function preliminarySelectionPrice(variant,{personalized=currentPurchaseType()==
  const price=variantPriceForPurchase(variant,personalized);
  return Number.isInteger(price)?money(currentPrintPricing(price,review).total):'';
 }
-function updateCommerceNav(){const itemCount=cart.reduce((sum,item)=>sum+item.quantity,0),cartAvailable=hasCartPurchase(catalogProducts,storefrontSettings)||cart.some(item=>item.petPhotoReview),navigation=accountNavigationState(account);accountButton.innerHTML=navigation.authenticated?`<span class="account-initial" aria-hidden="true">${safe(navigation.label).slice(0,1).toUpperCase()}</span><span class="account-label">${safe(navigation.label)}</span>`:`<span class="account-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg></span><span class="account-label">${safe(navigation.label)}</span>`;accountButton.setAttribute('aria-label',navigation.ariaLabel);headerLogoutButton.hidden=!navigation.authenticated;headerLogoutButton.setAttribute('aria-label',navigation.authenticated?`Cerrar sesión de ${navigation.label}`:'Cerrar sesión');cartButton.innerHTML=`<svg class="cart-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-1 14H5L4 5Zm4 0a4 4 0 0 1 8 0"/></svg><b>${itemCount}</b>`;cartButton.hidden=!cartAvailable;cartButton.classList.toggle('has-items',itemCount>0)}
+function updateCommerceNav(){const itemCount=cart.reduce((sum,item)=>sum+item.quantity,0),cartAvailable=Boolean(cart.length||giftCodeFromLink)||hasCartPurchase(catalogProducts,storefrontSettings),navigation=accountNavigationState(account);accountButton.innerHTML=navigation.authenticated?`<span class="account-initial" aria-hidden="true">${safe(navigation.label).slice(0,1).toUpperCase()}</span><span class="account-label">${safe(navigation.label)}</span>`:`<span class="account-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg></span><span class="account-label">${safe(navigation.label)}</span>`;accountButton.setAttribute('aria-label',navigation.ariaLabel);headerLogoutButton.hidden=!navigation.authenticated;headerLogoutButton.setAttribute('aria-label',navigation.authenticated?`Cerrar sesión de ${navigation.label}`:'Cerrar sesión');cartButton.innerHTML=`<svg class="cart-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-1 14H5L4 5Zm4 0a4 4 0 0 1 8 0"/></svg><b>${itemCount}</b>`;cartButton.hidden=!cartAvailable;cartButton.classList.toggle('has-items',itemCount>0)}
 document.addEventListener('click',event=>{
  const button=event.target.closest('#custom-submit');
  if(!button||ideaRequestMethod()!=='whatsapp')return;
@@ -600,6 +621,9 @@ cartModal.addEventListener('cancel',event=>{event.preventDefault();closeCartDraw
 function cartTotal(){return cart.reduce((sum,item)=>sum+item.price*item.quantity,0)}
 async function hydrateCheckoutFromProfile(){if(!account)return;try{const profile=await accountProfile(),parts=String(profile.full_name||account.name).split(/\s+/).filter(Boolean);Object.assign(state,{firstName:parts[0]||state.firstName,lastName:parts.slice(1).join(' ')||state.lastName,email:account.email||state.email,phone:profile.phone||state.phone,region:profile.region||state.region,commune:profile.commune||state.commune,address:profile.address||state.address,addressExtra:profile.address_extra||state.addressExtra,deliveryNotes:profile.delivery_notes||state.deliveryNotes});storeCustomerDetails()}catch(error){console.error(error)}}
 async function beginCheckout(asGuest=false){
+ if(isGiftCheckout()&&(cart.some(item=>item.modelCode==='body')||cart.reduce((sum,item)=>sum+item.quantity,0)>GIFT_LIMIT))
+  return toast('El pedido de regalo admite de 1 a 4 poleras o totebags. Ajusta tu carro para continuar.','error');
+ if(giftCoupon)clearCheckoutCoupon();
  if(!await loadProductPrices())return toast('No pudimos consultar las variantes actuales. Intenta nuevamente.','error');
  for(const item of cart){
   const design=catalogDesigns.find(candidate=>candidate.id===item.catalogDesignSlug)||null;
@@ -615,7 +639,16 @@ async function beginCheckout(asGuest=false){
  if(state.catalogDesignCustomerImage){
   Object.assign(state,{catalogDesignCustomerImage:false,catalogDesignPurchaseMode:'base',catalogDesign:null,catalogDesignSlug:null,catalogDesignName:null});
  }
- state.mode='ready';state.checkoutAsGuest=!account&&asGuest;if(account)await hydrateCheckoutFromProfile();state.editingContact=!(state.firstName&&state.lastName&&state.email&&state.phone);state.shippingQuote=null;recalculateShippingQuote();state.step=3;if(!studio.open)openDialog(studio);renderStep();faceSelectedSide()
+ state.mode='ready';state.checkoutAsGuest=!account&&asGuest;
+ if(account)await hydrateCheckoutFromProfile();
+ if(isGiftCheckout()||giftCodeFromLink){
+  state.fulfillment='delivery';
+  for(const key of addressKeys)state[key]=giftCheckoutAddress?.[key]||'';
+ }else if(giftCheckoutAddress){
+  const personal=loadSavedData(CUSTOMER_DETAILS_KEY)||{};
+  for(const key of addressKeys)state[key]=personal[key]||'';
+ }
+ state.editingContact=!(state.firstName&&state.lastName&&state.email&&state.phone);state.shippingQuote=null;recalculateShippingQuote();state.step=3;if(!studio.open)openDialog(studio);renderStep();faceSelectedSide()
 }
 function catalogPreviewForCart(slug,kind='basic'){const source=catalogDesigns.find(item=>item.id===slug),design=source&&designForProduct(source,modelProductSlug(kind));return design?artworkUrl(design):''}
 async function cartPreviewPng(file,fallback=''){if(!(file instanceof Blob))return fallback;const url=URL.createObjectURL(file);try{const image=new Image();image.src=url;await image.decode();const canvas=document.createElement('canvas'),limit=320,scale=Math.min(limit/image.naturalWidth,limit/image.naturalHeight,1);canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));canvas.getContext('2d')?.drawImage(image,0,0,canvas.width,canvas.height);return canvas.toDataURL('image/png')}catch{return fallback}finally{URL.revokeObjectURL(url)}}
@@ -633,11 +666,15 @@ let addingCurrentToCart=false;
 const cartDesignMemory=new Map();
 async function addCurrentToCart(petDraft=null){
  if(addingCurrentToCart)return;
+ const giftOrder=giftSelection||isGiftCheckout();
+ const otherItems=cart.filter(item=>item.id!==state.cartItemId);
+ if(giftOrder&&(state.kind==='body'||otherItems.some(item=>item.modelCode==='body')||otherItems.reduce((sum,item)=>sum+item.quantity,1)>GIFT_LIMIT))
+  return toast('El pedido de regalo admite de 1 a 4 poleras o totebags. Ajusta tu carro para añadir otro producto.','error');
  const selection=resolveAvailableVariant(state.kind,state.size,state.color,selectedCatalogDesign());
  if(!selection.variant)return toast('El color o la talla ya no está disponible. Elige una combinación válida.','error');
  addingCurrentToCart=true;
   try{
-  const product=products[state.kind],personalized=currentPurchaseType()==='personalized',basePrice=productPrice(state.kind,state.size,state.color,selectedCatalogDesign(),personalized),qualityReview=effectiveQualityReview({catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:state.catalogDesignCustomerImage,qualityReview:Boolean(petDraft)||state.qualityReview}),pricing=currentPrintPricing(basePrice,qualityReview?qualityReviewFee():0),id=state.cartItemId||`${state.kind==='tote'?'tote':'shirt'}-${Date.now()}`,catalogPreview=state.catalogDesignCustomerImage?'':catalogPreviewForCart(state.catalogDesignSlug,state.kind),fallback=state.images.front||state.images[state.printSide]||'',designPreview=catalogPreview||await cartPreviewPng(state.uploadFiles.front||state.uploadFiles[state.printSide],fallback),item={id,kind:product.name,modelCode:state.kind,size:state.size,sides:printSidesLabel(),printSides:printChoice(),printConfiguration:currentPrintConfiguration(),color:state.color,variantId:state.variantId,catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:Boolean(state.catalogDesignCustomerImage),purchaseType:currentPurchaseType(),qualityReview,designPreview,initial:state.files[state.printSide]?.slice(0,1).toUpperCase()||'*',basePrice,price:pricing.total,quantity:1},existing=cart.findIndex(entry=>entry.id===id);
+  const product=products[state.kind],personalized=currentPurchaseType()==='personalized',basePrice=productPrice(state.kind,state.size,state.color,selectedCatalogDesign(),personalized),qualityReview=effectiveQualityReview({catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:state.catalogDesignCustomerImage,qualityReview:Boolean(petDraft)||state.qualityReview}),pricing=currentPrintPricing(basePrice,qualityReview?qualityReviewFee():0),id=state.cartItemId||`${state.kind==='tote'?'tote':'shirt'}-${Date.now()}`,catalogPreview=state.catalogDesignCustomerImage?'':catalogPreviewForCart(state.catalogDesignSlug,state.kind),fallback=state.images.front||state.images[state.printSide]||'',designPreview=catalogPreview||await cartPreviewPng(state.uploadFiles.front||state.uploadFiles[state.printSide],fallback),item={id,kind:product.name,modelCode:state.kind,size:state.size,sides:printSidesLabel(),printSides:printChoice(),printConfiguration:currentPrintConfiguration(),color:state.color,variantId:state.variantId,catalogDesignSlug:state.catalogDesignSlug,catalogDesignCustomerImage:Boolean(state.catalogDesignCustomerImage),purchaseType:currentPurchaseType(),qualityReview,designPreview,initial:state.files[state.printSide]?.slice(0,1).toUpperCase()||'*',basePrice,price:pricing.total,quantity:1,isGift:giftSelection},existing=cart.findIndex(entry=>entry.id===id);
   let storageWarning=false;
   if(petDraft){
    const references=petFiles(petDraft),error=petPhotoError(references,selectedCatalogDesign()?.customerPhotoSubject);
@@ -653,12 +690,48 @@ async function addCurrentToCart(petDraft=null){
    try{await saveCartDesignFiles(id,front,back,prints)}catch(error){storageWarning=true;console.warn('No pudimos persistir el original del diseño; queda disponible durante esta sesión.',error)}
   }else{cartDesignMemory.delete(id);await removeCartDesignFiles(id).catch(()=>{})}
   if(existing>=0)cart[existing]={...cart[existing],...item};else cart.push(item);
-  state.cartItemId=id;saveLocal(CART_KEY,cart);updateCommerceNav();persistDraft();studio.close();renderCart();openDialog(cartModal);
+  state.cartItemId=id;giftSelection=false;saveLocal(CART_KEY,cart);updateCommerceNav();persistDraft();studio.close();renderCart();openDialog(cartModal);
   const productLabel=state.kind==='tote'?'tote bag':state.kind==='body'?'body bebé':'polera';
   toast(storageWarning?`Tu ${productLabel} quedó en el carro. Mantén esta pestaña abierta para continuar la compra.`:existing>=0?`Actualizamos tu ${productLabel} en el carro.`:`Tu ${productLabel} quedó añadida al carro.`);
  }catch(error){toast(error.message||'No pudimos guardar el diseño para el pedido.','error')}finally{addingCurrentToCart=false}
 }
-function showCartAccessGate(target){document.querySelector('#cart-checkout')?.setAttribute('hidden','');target.querySelector('.cart-access-gate')?.remove();target.querySelector('#cart-keep-shopping')?.remove();target.insertAdjacentHTML('beforeend','<section class="cart-access-gate" aria-labelledby="cart-access-title"><div><span class="eyebrow">ANTES DE PAGAR</span><h3 id="cart-access-title">Crea tu cuenta para continuar.</h3><p>Guarda tus pedidos y avanza más rápido en tu próxima compra.</p></div><button type="button" class="button dark ds-cta" id="cart-register">Crear cuenta</button><button type="button" class="cart-access-secondary" id="cart-login">Ya tengo cuenta · Iniciar sesión</button><button type="button" class="cart-access-guest" id="cart-guest">Continuar como invitado</button></section><button type="button" class="cart-keep-shopping" id="cart-keep-shopping">← Seguir comprando</button>');const openAccount=mode=>{resumeCheckoutAfterAuth=mode!=='forgot';closeCartDrawer(()=>{renderAccount(mode);accountModal.showModal()})};document.querySelector('#cart-login').onclick=()=>openAccount('login');document.querySelector('#cart-register').onclick=()=>openAccount('register');document.querySelector('#cart-keep-shopping').onclick=()=>closeCartDrawer();document.querySelector('#cart-guest').onclick=async event=>{const button=event.currentTarget;button.disabled=true;button.textContent='Preparando compra…';const {data:{session}}=await supabase.auth.getSession();if(!session){const {error}=await signInAnonymouslyWithCaptcha(supabase);if(error&&!import.meta.env.DEV){button.disabled=false;button.textContent='Continuar como invitado';return toast('No pudimos iniciar la compra como invitado. Intenta nuevamente.')}}closeCartDrawer(()=>beginCheckout(true))}}
+async function checkoutUser(allowGuest=state.checkoutAsGuest){
+ const {user,created}=await checkoutIdentity(supabase,{allowGuest});
+ if(state.checkoutDraftId&&(created||state.checkoutDraftUserId&&state.checkoutDraftUserId!==user.id)){
+  state.checkoutDraftId=null;
+  state.checkoutDraftUserId=null;
+  persistDraft();
+ }
+ return user;
+}
+function showCartAccessGate(target){
+ document.querySelector('#cart-checkout')?.setAttribute('hidden','');
+ target.querySelector('.cart-access-gate')?.remove();
+ target.querySelector('#cart-keep-shopping')?.remove();
+ target.insertAdjacentHTML('beforeend','<section class="cart-access-gate" aria-labelledby="cart-access-title"><div><span class="eyebrow">ANTES DE PAGAR</span><h3 id="cart-access-title">¿Cómo quieres comprar?</h3><p>Compra como invitado o entra a tu cuenta para consultar tus pedidos.</p></div><button type="button" class="button dark ds-cta" id="cart-guest">Continuar como invitado</button><button type="button" class="cart-access-secondary" id="cart-login">Iniciar sesión</button><button type="button" class="cart-access-guest" id="cart-register">Crear cuenta</button></section><button type="button" class="cart-keep-shopping" id="cart-keep-shopping">← Seguir comprando</button>');
+ const openAccount=mode=>{resumeCheckoutAfterAuth=true;closeCartDrawer(()=>{renderAccount(mode);accountModal.showModal()})};
+ const loginButton=target.querySelector('#cart-login'),registerButton=target.querySelector('#cart-register');
+ loginButton.onclick=()=>openAccount('login');
+ registerButton.onclick=()=>openAccount('register');
+ target.querySelector('#cart-keep-shopping').onclick=()=>closeCartDrawer();
+ target.querySelector('#cart-guest').onclick=async event=>{
+  const button=event.currentTarget;
+  setCheckoutButtonLoading(button,true,'Preparando compra…');
+  loginButton.disabled=true;
+  registerButton.disabled=true;
+  try{
+   const user=await checkoutUser(true);
+   if(!cartModal.open||!button.isConnected)return;
+   account=accountFromUser(user);
+   closeCartDrawer(()=>beginCheckout(!account));
+  }catch(error){
+   if(cartModal.open&&button.isConnected)toast(error.message,'error');
+   setCheckoutButtonLoading(button,false,'Continuar como invitado');
+   loginButton.disabled=false;
+   registerButton.disabled=false;
+  }
+ };
+}
 function cartProductLabel(item){return item.modelCode==='tote'||item.kind==='Tote bag'?'Tote bag':item.modelCode==='body'?'Body bebé':`Polera ${item.kind}`}
 function cartColorLabel(item){return variantRows.find(variant=>variant.id===item.variantId)?.colorName||variantRows.find(variant=>variant.modelCode===(item.modelCode==='kids'?'kid':item.modelCode)&&variant.size===item.size&&variant.color===normalizeVariantColor(item.color))?.colorName||item.color}
 function cartItemBreakdown(item){
@@ -697,7 +770,7 @@ function cartBreakdownMarkup(item){
  return `<dl class="cart-item-breakdown"><div><dt>Producto base</dt><dd>${money(breakdown.base)}</dd></div>${printChargeRowsMarkup(prints)}${breakdown.qualityReview?`<div><dt>${item.petPhotoReview?'Revisión técnica de fotos':'Ajuste técnico'}</dt><dd>+${money(breakdown.review)}</dd></div>`:''}${item.quantity>1?`<div><dt>${item.quantity} unidades</dt><dd>${money(breakdown.unit)} c/u</dd></div>`:''}</dl>`;
 }
 function cartPrintConfigurationLabel(item){const sides=item.printSides||(/^Espalda$/i.test(item.sides)?'back':item.sides?.includes('+')?'both':'front');return printConfigurationLabel(item.printConfiguration,sides)}
-function renderCart(){normalizeCartPrices();const target=document.querySelector('#cart-content');queueMicrotask(()=>{if(!account&&cart.length&&target.isConnected)showCartAccessGate(target)});if(!cart.length){target.innerHTML='<div class="cart-empty"><span>✳</span><h3>Aún no hay poleras aquí.</h3><p>Elige un diseño del catálogo o crea una polera desde cero.</p><div class="cart-empty-actions"><button type="button" class="button dark commerce-wide ds-cta" id="cart-choose">Elegir una polera <span aria-hidden="true">→</span></button><button type="button" class="cart-empty-create" id="cart-start">Crear mi polera</button></div></div>';document.querySelector('#cart-choose').onclick=()=>closeCartDrawer(()=>{location.hash='catalogo'});document.querySelector('#cart-start').onclick=()=>closeCartDrawer(()=>openStudio('ready'));return}const visibleItems=cartExpanded?cart:cart.slice(0,2),hiddenItems=Math.max(0,cart.length-visibleItems.length),itemLabel=cart.reduce((sum,item)=>sum+item.quantity,0)===1?'producto':'productos';target.innerHTML=`<div class="cart-overview"><strong>${cart.reduce((sum,item)=>sum+item.quantity,0)} ${itemLabel} en tu pedido</strong><span>Resumen antes de pagar</span></div><div class="cart-list cart-list--compact">${visibleItems.map(item=>`<article class="cart-item cart-item--compact"><div class="cart-art" style="--cart-color:${safe(item.color)}">${item.designPreview?`<img src="${safe(item.designPreview)}" alt="Diseño elegido">`:`<span>${safe(item.initial)}</span>`}</div><div class="cart-item-copy"><strong>${safe(cartProductLabel(item))}</strong><small>Talla ${safe(sizeLabel(item.modelCode,item.size))} · ${safe(cartColorLabel(item))} · ${safe(item.sides)}</small>${item.catalogPoleraPrints?'':`<small class="cart-item-placement">${safe(cartPrintConfigurationLabel(item))}</small>`}${cartBreakdownMarkup(item)}<button type="button" data-cart-remove="${safe(item.id)}">Quitar</button></div><div class="cart-price"><strong>${money(item.price*item.quantity)}</strong><div class="quantity"><button type="button" data-cart-quantity="${safe(item.id)}" data-change="-1" aria-label="Reducir cantidad">−</button><span>${item.quantity}</span><button type="button" data-cart-quantity="${safe(item.id)}" data-change="1" aria-label="Aumentar cantidad">+</button></div></div></article>`).join('')}</div>${hiddenItems?`<button type="button" class="cart-show-more" id="cart-show-more">Ver ${hiddenItems} diseño${hiddenItems===1?'':'s'} más <span aria-hidden="true">↓</span></button>`:''}${cartExpanded&&cart.length>2?'<button type="button" class="cart-show-more" id="cart-show-less">Mostrar resumen</button>':''}<div class="cart-total"><span>Subtotal productos</span><strong>${money(cartTotal())}</strong><div class="cart-total-detail"><span>Despacho</span><b>Por calcular</b></div><small>El total final será el subtotal de productos más el despacho calculado en el checkout.</small></div><button type="button" class="button dark commerce-wide ds-cta" id="cart-checkout">Continuar compra <span>→</span></button><button type="button" class="cart-keep-shopping" id="cart-keep-shopping">← Seguir comprando</button>`;target.querySelectorAll('.cart-art').forEach((art,index)=>{const current=visibleItems[index],preview=current?.catalogDesignCustomerImage?'':catalogPreviewForCart(current?.catalogDesignSlug,current?.modelCode);if(preview)art.innerHTML=`<img src="${safe(preview)}" alt="Diseño elegido">`});target.querySelectorAll('[data-cart-remove]').forEach(button=>button.onclick=()=>{cart=cart.filter(item=>item.id!==button.dataset.cartRemove);if(cart.length<=2)cartExpanded=false;saveLocal(CART_KEY,cart);updateCommerceNav();renderCart()});target.querySelectorAll('[data-cart-quantity]').forEach(button=>button.onclick=()=>{const item=cart.find(entry=>entry.id===button.dataset.cartQuantity);if(!item)return;item.quantity+=Number(button.dataset.change);if(item.quantity<1)cart=cart.filter(entry=>entry!==item);if(cart.length<=2)cartExpanded=false;saveLocal(CART_KEY,cart);updateCommerceNav();renderCart()});target.querySelector('#cart-show-more')?.addEventListener('click',()=>{cartExpanded=true;renderCart()});target.querySelector('#cart-show-less')?.addEventListener('click',()=>{cartExpanded=false;renderCart()});document.querySelector('#cart-keep-shopping').onclick=()=>closeCartDrawer();document.querySelector('#cart-checkout').onclick=()=>account?closeCartDrawer(()=>beginCheckout(false)):showCartAccessGate(target)}
+function renderCart(){normalizeCartPrices();const target=document.querySelector('#cart-content');queueMicrotask(()=>{if(!account&&cart.length&&target.isConnected)showCartAccessGate(target)});if(!cart.length){target.innerHTML='<div class="cart-empty"><span>✳</span><h3>Aún no hay poleras aquí.</h3><p>Elige un diseño del catálogo o crea una polera desde cero.</p><div class="cart-empty-actions"><button type="button" class="button dark commerce-wide ds-cta" id="cart-choose">Elegir una polera <span aria-hidden="true">→</span></button><button type="button" class="cart-empty-create" id="cart-start">Crear mi polera</button></div></div>';document.querySelector('#cart-choose').onclick=()=>closeCartDrawer(()=>{location.hash='catalogo'});document.querySelector('#cart-start').onclick=()=>closeCartDrawer(()=>openStudio('ready'));return}const visibleItems=cartExpanded?cart:cart.slice(0,2),hiddenItems=Math.max(0,cart.length-visibleItems.length),itemLabel=cart.reduce((sum,item)=>sum+item.quantity,0)===1?'producto':'productos';target.innerHTML=`<div class="cart-overview"><strong>${cart.reduce((sum,item)=>sum+item.quantity,0)} ${itemLabel} en tu pedido</strong><span>Resumen antes de pagar</span></div><div class="cart-list cart-list--compact">${visibleItems.map(item=>`<article class="cart-item cart-item--compact"><div class="cart-art" style="--cart-color:${safe(item.color)}">${item.designPreview?`<img src="${safe(item.designPreview)}" alt="Diseño elegido">`:`<span>${safe(item.initial)}</span>`}</div><div class="cart-item-copy"><strong>${safe(cartProductLabel(item))}</strong>${item.isGift?'<small>Regalo · despacho obligatorio</small>':''}<small>Talla ${safe(sizeLabel(item.modelCode,item.size))} · ${safe(cartColorLabel(item))} · ${safe(item.sides)}</small>${item.catalogPoleraPrints?'':`<small class="cart-item-placement">${safe(cartPrintConfigurationLabel(item))}</small>`}${cartBreakdownMarkup(item)}<button type="button" data-cart-remove="${safe(item.id)}">Quitar</button></div><div class="cart-price"><strong>${money(item.price*item.quantity)}</strong><div class="quantity"><button type="button" data-cart-quantity="${safe(item.id)}" data-change="-1" aria-label="Reducir cantidad">−</button><span>${item.quantity}</span><button type="button" data-cart-quantity="${safe(item.id)}" data-change="1" aria-label="Aumentar cantidad" ${isGiftCheckout()&&cart.reduce((sum,row)=>sum+row.quantity,0)>=GIFT_LIMIT?'disabled':''}>+</button></div></div></article>`).join('')}</div>${hiddenItems?`<button type="button" class="cart-show-more" id="cart-show-more">Ver ${hiddenItems} diseño${hiddenItems===1?'':'s'} más <span aria-hidden="true">↓</span></button>`:''}${cartExpanded&&cart.length>2?'<button type="button" class="cart-show-more" id="cart-show-less">Mostrar resumen</button>':''}<div class="cart-total"><span>Subtotal productos</span><strong>${money(cartTotal())}</strong><div class="cart-total-detail"><span>Despacho</span><b>Por calcular</b></div><small>El total final será el subtotal de productos más el despacho calculado en el checkout.</small></div><button type="button" class="button dark commerce-wide ds-cta" id="cart-checkout">Continuar compra <span>→</span></button><button type="button" class="cart-keep-shopping" id="cart-keep-shopping">← Seguir comprando</button>`;target.querySelectorAll('.cart-art').forEach((art,index)=>{const current=visibleItems[index],preview=current?.catalogDesignCustomerImage?'':catalogPreviewForCart(current?.catalogDesignSlug,current?.modelCode);if(preview)art.innerHTML=`<img src="${safe(preview)}" alt="Diseño elegido">`});target.querySelectorAll('[data-cart-remove]').forEach(button=>button.onclick=()=>{cart=cart.filter(item=>item.id!==button.dataset.cartRemove);if(cart.length<=2)cartExpanded=false;saveLocal(CART_KEY,cart);updateCommerceNav();renderCart()});target.querySelectorAll('[data-cart-quantity]').forEach(button=>button.onclick=()=>{const item=cart.find(entry=>entry.id===button.dataset.cartQuantity);if(!item)return;const change=Number(button.dataset.change);if(change>0&&isGiftCheckout()&&cart.reduce((sum,row)=>sum+row.quantity,0)>=GIFT_LIMIT)return;item.quantity+=change;if(item.quantity<1)cart=cart.filter(entry=>entry!==item);if(cart.length<=2)cartExpanded=false;saveLocal(CART_KEY,cart);updateCommerceNav();renderCart()});target.querySelector('#cart-show-more')?.addEventListener('click',()=>{cartExpanded=true;renderCart()});target.querySelector('#cart-show-less')?.addEventListener('click',()=>{cartExpanded=false;renderCart()});document.querySelector('#cart-keep-shopping').onclick=()=>closeCartDrawer();document.querySelector('#cart-checkout').onclick=()=>account?closeCartDrawer(()=>beginCheckout(false)):showCartAccessGate(target)}
 document.querySelector('#cart-content').addEventListener('click',event=>{const id=event.target.closest('[data-cart-remove],[data-cart-quantity]')?.dataset.cartRemove||event.target.closest('[data-cart-quantity]')?.dataset.cartQuantity;if(id&&!cart.some(item=>item.id===id))removeCartDesignFiles(id).catch(()=>{})});
 async function checkoutItems(userId){
  const items=[];
@@ -709,12 +782,12 @@ async function checkoutItems(userId){
  return items;
 }
 async function requestCheckoutPayment(paymentMethod,errorMessage){
- const {data:{user},error:userError}=await supabase.auth.getUser();
- if(userError||!user)throw new Error('Inicia sesión o continúa como invitado antes de pagar.');
+ const user=await checkoutUser();
  const items=await checkoutItems(user.id);
- const payload={paymentMethod,draftOrderId:state.checkoutDraftId,items,couponCode:state.couponCode||null,fulfillment:state.fulfillment,shippingQuoteClp:state.shippingQuote?.amount??null,customer:{firstName:state.firstName,lastName:state.lastName,email:state.email,phone:state.phone},shippingAddress:state.fulfillment==='delivery'?{region:state.region,commune:state.commune,address:state.address,addressExtra:state.addressExtra,notes:state.deliveryNotes}:null};
+ const payload={paymentMethod,draftOrderId:state.checkoutDraftId,items,couponCode:state.couponCode||null,fulfillment:state.fulfillment,shippingQuoteClp:state.shippingQuote?.amount??null,customer:{firstName:state.firstName,lastName:state.lastName,email:state.email,phone:state.phone},isGiftOrder:isGiftCheckout(),shippingAddress:checkoutAddress()};
  const {data,error}=await supabase.functions.invoke('create-payment-preference',{body:payload});
  if(error||!data?.orderId)throw new Error(data?.error||await paymentFunctionError(error,errorMessage));
+ if(paymentMethod==='draft')state.checkoutDraftUserId=user.id;
  return data;
 }
 async function createCheckoutDraft(){
@@ -743,8 +816,36 @@ function setPaymentLoading(loading,label,description=''){
  const close=target?.querySelector('.mp-payment-close');if(close)close.disabled=loading;
  if(status){status.hidden=!loading;status.textContent=loading?description:''}
 }
+async function confirmGiftRedemption(){
+ if(checkoutOpening)return;
+ const next=document.querySelector('#next'),label=next?.textContent;
+ const content=document.querySelector('#step-content'),back=document.querySelector('#back'),close=studio.querySelector('.dialog-header [data-close]');
+ const payload={paymentMethod:'gift',couponCode:state.couponCode,fulfillment:'delivery',shippingAddress:checkoutAddress(),
+  customer:{firstName:state.firstName,lastName:state.lastName,email:state.email,phone:state.phone}};
+ checkoutOpening=true;
+ if(content)content.inert=true;
+ if(back)back.disabled=true;
+ if(close)close.disabled=true;
+ setCheckoutButtonLoading(next,true,'Canjeando gift card…');
+ try{
+  const user=await checkoutUser();
+  const items=await checkoutItems(user.id);
+  const {data,error}=await supabase.functions.invoke('create-payment-preference',{body:{...payload,items}});
+  if(error||!data?.orderId)throw new Error(await paymentFunctionError(error,'No pudimos canjear tu gift card.'));
+  storeCustomerDetails();giftCodeFromLink='';clearCheckoutCoupon();clearSubmittedCart();studio.close();
+  showCommerceReceipt({label:'Gift card',title:'Gift card canjeada',reference:`Pedido #${data.orderId}`,message:'Tu pedido ya incluye el despacho. Nuestro equipo lo revisará para comenzar a prepararlo.'});
+ }catch(error){toast(error.message,'error')}finally{
+  checkoutOpening=false;
+  if(content)content.inert=false;
+  if(back)back.disabled=false;
+  if(close)close.disabled=false;
+  setCheckoutButtonLoading(next,false,label);
+ }
+}
 async function openPaymentConfirmation(){
  if(checkoutOpening)return;
+ if(giftCoupon){await confirmGiftRedemption();return}
+ if(giftCodeFromLink)return toast('Aplica el código de la gift card antes de confirmar.','error');
  checkoutOpening=true;
  const next=document.querySelector('#next'),originalLabel=next?.textContent||'Ir a pagar';
  const progress=document.querySelector('#checkout-progress');if(progress){progress.hidden=false;progress.textContent='Estamos preparando tu pedido. Espera un momento.'}
@@ -1174,8 +1275,8 @@ function syncPreview(){
  viewerPromise?.then(created=>{created?.update(renderState);created?.resize()})}
  if(fullscreenViewerDialog?.open)fullscreenViewer?.update(renderState);
 }
-function renderCheckoutCartPreview(){normalizeCartPrices();const target=document.querySelector('#checkout-cart-preview');if(!target)return;const items=cart,itemCount=cart.reduce((sum,item)=>sum+item.quantity,0),designCount=cart.length,shipping=state.shippingQuote?.amount,hasQuote=Boolean(state.shippingQuote),total=cartTotal()+(shipping||0)-state.couponDiscount,couponSummary=state.couponDiscount?`−${money(state.couponDiscount)}`:'Disponible';target.innerHTML=`<span class="eyebrow">TU PEDIDO · ${designCount} ${designCount===1?'DISEÑO':'DISEÑOS'} · ${itemCount} ${itemCount===1?'PRODUCTO':'PRODUCTOS'}</span><h3>Resumen del pedido</h3><div class="checkout-cart-preview-list">${items.map((item,index)=>{const image=item.catalogDesignCustomerImage?'':catalogPreviewForCart(item.catalogDesignSlug,item.modelCode)||item.designPreview,breakdown=cartItemBreakdown(item);return `<article><div class="checkout-cart-preview-art" style="--cart-color:${safe(item.color)}">${image?`<img src="${safe(image)}" alt="Diseño ${index+1} de tu pedido">`:`<span>${safe(item.initial)}</span>`}</div><div><strong>${safe(cartProductLabel(item))}</strong><small>Talla ${safe(sizeLabel(item.modelCode,item.size))} · ${safe(cartColorLabel(item))} · ${safe(item.sides)} · ${item.quantity} ${item.quantity===1?'unidad':'unidades'}</small>${item.catalogPoleraPrints?'':`<small class="cart-item-placement">${safe(cartPrintConfigurationLabel(item))}</small>`}${cartBreakdownMarkup(item)}<div class="checkout-cart-line-total"><span>Total del producto</span><b>${money(breakdown.line)}</b></div></div></article>`}).join('')}</div><div class="checkout-cart-preview-total"><table><tbody><tr><th scope="row">Subtotal de productos</th><td>${money(cartTotal())}</td></tr><tr><th scope="row">Despacho</th><td>${hasQuote?(shipping?money(shipping):'Gratis'):'Por calcular'}</td></tr><tr class="checkout-cart-preview-coupon"><th scope="row">Cupón de descuento</th><td>${couponSummary}</td></tr>${hasQuote?`<tr class="checkout-cart-preview-grand-total"><th scope="row">Total</th><td>${money(total)}</td></tr>`:''}</tbody></table></div>`}
-function openStudio(mode='choose',kind){state.mode=mode;state.cartItemId=null;state.checkoutAsGuest=false;introSession++;introInteracted=false;introTurn?.reset();introTurn=null;if(mode==='browse'){photoRotationPaused=false;const pause=stagePhoto.querySelector('.studio-stage-photo-pause');pause.querySelector('span:first-child').textContent='Ⅱ';pause.querySelector('span:last-child').textContent='Pausar fotos';pause.setAttribute('aria-pressed','false')}if(kind){state.kind=kind;state.size=products[kind].sizes[0]}state.step=1;studio.showModal();document.body.classList.add('locked');renderStep();loadProductPrices()}
+function renderCheckoutCartPreview(){normalizeCartPrices();const target=document.querySelector('#checkout-cart-preview');if(!target)return;const items=cart,itemCount=cart.reduce((sum,item)=>sum+item.quantity,0),designCount=cart.length,shipping=state.shippingQuote?.amount,hasQuote=Boolean(state.shippingQuote),total=cartTotal()+(shipping||0)-state.couponDiscount,couponSummary=state.couponDiscount?`−${money(state.couponDiscount)}`:'Disponible';target.innerHTML=`<span class="eyebrow">TU PEDIDO · ${designCount} ${designCount===1?'DISEÑO':'DISEÑOS'} · ${itemCount} ${itemCount===1?'PRODUCTO':'PRODUCTOS'}</span><h3>Resumen del pedido</h3><div class="checkout-cart-preview-list">${items.map((item,index)=>{const image=item.catalogDesignCustomerImage?'':catalogPreviewForCart(item.catalogDesignSlug,item.modelCode)||item.designPreview,breakdown=cartItemBreakdown(item);return `<article><div class="checkout-cart-preview-art" style="--cart-color:${safe(item.color)}">${image?`<img src="${safe(image)}" alt="Diseño ${index+1} de tu pedido">`:`<span>${safe(item.initial)}</span>`}</div><div><strong>${safe(cartProductLabel(item))}</strong>${item.isGift?'<span class="checkout-gift-badge">Para regalo</span>':''}<small>Talla ${safe(sizeLabel(item.modelCode,item.size))} · ${safe(cartColorLabel(item))} · ${safe(item.sides)} · ${item.quantity} ${item.quantity===1?'unidad':'unidades'}</small>${item.catalogPoleraPrints?'':`<small class="cart-item-placement">${safe(cartPrintConfigurationLabel(item))}</small>`}${cartBreakdownMarkup(item)}<div class="checkout-cart-line-total"><span>Total del producto</span><b>${money(breakdown.line)}</b></div></div></article>`}).join('')}</div><div class="checkout-cart-preview-total"><table><tbody><tr><th scope="row">Subtotal de productos</th><td>${money(cartTotal())}</td></tr><tr><th scope="row">Despacho</th><td>${hasQuote?(shipping?money(shipping):'Gratis'):'Por calcular'}</td></tr><tr class="checkout-cart-preview-coupon"><th scope="row">Cupón de descuento</th><td>${couponSummary}</td></tr>${hasQuote?`<tr class="checkout-cart-preview-grand-total"><th scope="row">Total</th><td>${money(total)}</td></tr>`:''}</tbody></table></div>`}
+function openStudio(mode='choose',kind){giftSelection=false;state.mode=mode;state.cartItemId=null;state.checkoutAsGuest=false;introSession++;introInteracted=false;introTurn?.reset();introTurn=null;if(mode==='browse'){photoRotationPaused=false;const pause=stagePhoto.querySelector('.studio-stage-photo-pause');pause.querySelector('span:first-child').textContent='Ⅱ';pause.querySelector('span:last-child').textContent='Pausar fotos';pause.setAttribute('aria-pressed','false')}if(kind){state.kind=kind;state.size=products[kind].sizes[0]}state.step=1;studio.showModal();document.body.classList.add('locked');renderStep();loadProductPrices()}
 function resetIdea(){
  detailsDisclosure=createDisclosureState();detailsDisclosureScope='own';publicFlowStates.clear();state.referencesBusy=false;
  state.catalogDesignCustomerImage=false;
@@ -2169,7 +2270,9 @@ function additionalUploadCardHtml(item,index,inline=false){
  if(checking)return `<div class="upload-card upload-processing" role="status" aria-live="polite"><span class="upload-processing-spinner" aria-hidden="true"></span><div><strong>Optimizando tu archivo</strong><small>Validamos formato, resolución y calidad de impresión. Esto puede tomar unos segundos.</small></div></div>`;
  return `<div class="upload-card additional-upload-card ${image?'uploaded':''}" data-extra-upload-card="${item.id}"><div class="additional-upload-heading"><strong>Adjuntar imagen ${kind}</strong><small>${escapeText(where)}</small></div><label class="dropzone upload-zone"><input data-extra-file="${item.id}" type="file" accept="image/png,image/jpeg,image/webp"/><span>${image?`<img src="${image}" alt="Miniatura del estampado ${index+1}">`:'<svg class="upload-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M5 14v5h14v-5"/></svg>'}</span><strong>${image?'Archivo listo · Cambiar':`Adjuntar imagen ${kind}`}</strong><small>${image?(item.assessment?.qualifies?'Archivo optimizado':'Revisaremos su calidad'):'JPG, PNG o WEBP · hasta 12 MB'}</small></label>${image?`<button type="button" class="small-button" data-remove-extra-file="${item.id}">Quitar archivo</button>`:''}</div>`;
 }
-function fulfillmentPickerHtml(){const deliveryPrice=state.shippingQuote&&state.fulfillment==='delivery'?money(state.shippingQuote.amount):'Por calcular';return `<fieldset class="fulfillment-picker"><legend>¿Cómo quieres recibirla?</legend><div class="fulfillment-options"><button type="button" data-fulfillment="delivery" class="fulfillment-choice ${state.fulfillment==='delivery'?'selected':''}" aria-pressed="${state.fulfillment==='delivery'}"><span class="fulfillment-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6h11v11H3zM14 10h4l3 3v4h-7zM7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></svg></span><span><strong>Despacho</strong><small>Calculamos el valor con tu dirección</small></span><b>${deliveryPrice}</b></button><button type="button" data-fulfillment="pickup" class="fulfillment-choice ${state.fulfillment==='pickup'?'selected':''}" aria-pressed="${state.fulfillment==='pickup'}"><span class="fulfillment-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg></span><span><strong>Retiro</strong><small>Coordinamos contigo el punto y horario</small></span><b>Gratis</b></button></div></fieldset>`}
+function fulfillmentPickerHtml(){
+ if(isGiftCheckout()||giftCodeFromLink||giftCoupon)return '<p class="gift-delivery-note"><strong>Despacho a domicilio</strong> · Completa la dirección de quien recibe.</p>';
+ const deliveryPrice=state.shippingQuote&&state.fulfillment==='delivery'?money(state.shippingQuote.amount):'Por calcular';return `<fieldset class="fulfillment-picker"><legend>¿Cómo quieres recibirla?</legend><div class="fulfillment-options"><button type="button" data-fulfillment="delivery" class="fulfillment-choice ${state.fulfillment==='delivery'?'selected':''}" aria-pressed="${state.fulfillment==='delivery'}"><span class="fulfillment-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6h11v11H3zM14 10h4l3 3v4h-7zM7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></svg></span><span><strong>Despacho</strong><small>Calculamos el valor con tu dirección</small></span><b>${deliveryPrice}</b></button><button type="button" data-fulfillment="pickup" class="fulfillment-choice ${state.fulfillment==='pickup'?'selected':''}" aria-pressed="${state.fulfillment==='pickup'}"><span class="fulfillment-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg></span><span><strong>Retiro</strong><small>Coordinamos contigo el punto y horario</small></span><b>Gratis</b></button></div></fieldset>`}
 const escapeText=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const formatChilePhoneLocal=value=>{let digits=String(value||'').replace(/\D/g,'');if(digits.startsWith('569')&&digits.length>=11)digits=digits.slice(3);else if(digits.startsWith('56')&&digits.length>=10)digits=digits.slice(2).replace(/^9/,'');else if(digits.startsWith('9')&&digits.length===9)digits=digits.slice(1);else if(digits.length>8)digits=digits.slice(-8);return digits.slice(0,8).replace(/^(\d{4})(\d+)/,'$1 $2')};
 const fullChilePhone=value=>{const local=formatChilePhoneLocal(value);return local?`+56 9 ${local}`:''};
@@ -2188,14 +2291,47 @@ function customReferencesHtml(){
 function fulfillmentDetailsHtml(){
  const date=estimatedDateLabel();
  const contact=state.editingContact?`<div class="fulfillment-contact editing"><label><small>Nombre</small><input id="summary-first-name" required autocomplete="given-name" placeholder="Nombre" value="${escapeText(state.firstName)}"></label><label><small>Apellido</small><input id="summary-last-name" required autocomplete="family-name" placeholder="Apellido" value="${escapeText(state.lastName)}"></label><label><small>Email</small><input id="summary-email" type="email" required autocomplete="email" placeholder="tu@email.com" value="${escapeText(state.email)}"></label><label><small>Teléfono</small>${phoneFieldHtml('summary-phone',state.phone)}</label><button type="button" class="contact-edit-button done" id="finish-contact-edit">Listo</button></div>`:`<div class="fulfillment-contact-summary"><div><span><small>Nombre</small><strong>${escapeText(state.firstName)}</strong></span><span><small>Apellido</small><strong>${escapeText(state.lastName)}</strong></span><span><small>Email</small><strong>${escapeText(state.email)}</strong></span><span><small>Teléfono</small><strong>${escapeText(state.phone)}</strong></span></div><button type="button" class="contact-edit-button" id="edit-contact">Editar</button></div>`;
- if(state.fulfillment==='pickup')return `<section class="fulfillment-details pickup-details">${contact}<span class="eyebrow">RETIRO</span><strong>Retiro coordinado en Providencia</strong><p>Te enviaremos por email la dirección exacta y el horario disponible.</p><div class="estimated-date"><span>Disponible desde</span><b>${date}</b></div></section>`;
- return `<section class="fulfillment-details delivery-details">${contact}<div class="delivery-fields"><label class="field">Región${searchFilterHtml(state.region,'delivery-region','region','address-level1','Busca tu región',true)}</label><label class="field">Comuna${searchFilterHtml(state.commune,'delivery-commune','commune','address-level2','Busca tu comuna',true)}</label><label class="field">Dirección<input id="delivery-address" required autocomplete="street-address" placeholder="Calle y número" value="${escapeText(state.address)}"></label><label class="field"><span class="field-label">Depto., casa u oficina <em>Opcional</em></span><input id="delivery-address-extra" autocomplete="address-line2" placeholder="Ej. Depto. 304" value="${escapeText(state.addressExtra)}"></label><label class="field"><span class="field-label">Indicaciones de entrega <em>Opcional</em></span><input id="delivery-notes" placeholder="Ej. Llamar al llegar" value="${escapeText(state.deliveryNotes)}"></label></div><div class="estimated-date"><span>Entrega estimada</span><b>${date}</b></div><small>Si la fecha cae en fin de semana o feriado, se mueve al siguiente día hábil.</small></section>`;
+ if(state.fulfillment==='pickup')return `<section class="fulfillment-details pickup-details">${contact}<span class="eyebrow">RETIRO</span><strong>Retiro coordinado en ${PICKUP_LOCATION}</strong><p>Te confirmaremos por email el punto de encuentro y el horario.</p><div class="estimated-date"><span>Disponible desde</span><b>${date}</b></div></section>`;
+ return `<section class="fulfillment-details delivery-details">${contact}<div class="delivery-fields">${isGiftCheckout()?`<label class="field">Nombre de quien recibe<input id="gift-recipient-name" required minlength="2" maxlength="90" autocomplete="off" value="${escapeText(giftRecipientName)}"></label><label class="field">Celular de entrega${phoneFieldHtml('gift-recipient-phone',giftRecipientPhone)}</label>`:''}<label class="field">Región${searchFilterHtml(state.region,'delivery-region','region','address-level1','Busca tu región',true)}</label><label class="field">Comuna${searchFilterHtml(state.commune,'delivery-commune','commune','address-level2','Busca tu comuna',true)}</label><label class="field">Dirección<input id="delivery-address" required autocomplete="street-address" placeholder="Calle y número" value="${escapeText(state.address)}"></label><label class="field"><span class="field-label">Depto., casa u oficina <em>Opcional</em></span><input id="delivery-address-extra" autocomplete="address-line2" placeholder="Ej. Depto. 304" value="${escapeText(state.addressExtra)}"></label><label class="field"><span class="field-label">Indicaciones de entrega <em>Opcional</em></span><input id="delivery-notes" placeholder="Ej. Llamar al llegar" value="${escapeText(state.deliveryNotes)}"></label></div><div class="estimated-date"><span>Entrega estimada</span><b>${date}</b></div><small>Si la fecha cae en fin de semana o feriado, se mueve al siguiente día hábil.</small></section>`;
+}
+function checkoutGiftMessageHtml(){
+ if(!isGiftCheckout())return '';
+ return `<div class="checkout-gift-message"><label class="field" for="gift-message"><span class="field-label">Mensaje para quien recibe <em>Opcional</em></span>
+  <textarea id="gift-message" rows="3" maxlength="${GIFT_MESSAGE_LIMIT}" aria-describedby="gift-message-help"></textarea>
+  <small id="gift-message-help">Lo incluiremos en una tarjeta dentro del paquete. Hasta ${GIFT_MESSAGE_LIMIT} caracteres.</small></label></div>`;
 }
 function checkoutAccessHtml(){
  if(account)return `<section class="checkout-access signed-in"><span class="account-initial">${safe(account.name).slice(0,1).toUpperCase()}</span><div><strong>Comprando como ${safe(account.name.split(' ')[0])}</strong><small>${safe(account.email)}</small></div></section>`;
  return `<section class="checkout-access guest-checkout"><span aria-hidden="true">✓</span><div><strong>Compra como invitado</strong><small>Solo pediremos los datos necesarios para entregar este pedido.</small></div></section>`;
 }
-async function applyCheckoutCoupon(){const input=document.querySelector('#checkout-coupon'),status=document.querySelector('#checkout-coupon-status'),button=document.querySelector('#apply-coupon'),code=input?.value.trim().toUpperCase();if(!code)return input?.focus();button.disabled=true;button.textContent='Validando…';const {data,error}=await supabase.functions.invoke('validate-coupon',{body:{code,subtotal:cartTotal()}});button.disabled=false;button.textContent='Aplicar';if(error||data?.error){state.couponCode='';state.couponDiscount=0;state.couponLabel='';status.textContent=data?.error||await paymentFunctionError(error,'No pudimos validar el cupón.');status.dataset.tone='error';return}state.couponCode=data.code;state.couponDiscount=Number(data.discountClp||0);state.couponLabel=data.label;renderStep();toast(`Cupón ${data.code} aplicado.`)}
+async function applyCheckoutCoupon(){
+ const input=document.querySelector('#checkout-coupon'),status=document.querySelector('#checkout-coupon-status'),button=document.querySelector('#apply-coupon');
+ const code=input?.value.trim().toUpperCase();
+ if(!code)return input?.focus();
+ if(giftCodeFromLink&&!GIFT_CODE.test(code)){status.textContent='Ingresa el código de la gift card.';return}
+ button.disabled=true;button.textContent='Validando…';
+ const {data,error}=await supabase.functions.invoke('validate-coupon',{body:{
+  code,subtotal:cartTotal(),items:cart.map(({modelCode,quantity})=>({modelCode,quantity})),
+  fulfillment:state.fulfillment,shippingAddress:checkoutAddress()
+ }});
+ button.disabled=false;button.textContent='Aplicar';
+ if(error||data?.error){
+  const hadCoupon=Boolean(state.couponCode);
+  clearCheckoutCoupon();
+  const message=data?.error||await paymentFunctionError(error,'No pudimos validar el cupón.');
+  if(hadCoupon)renderStep();
+  const feedback=document.querySelector('#checkout-coupon-status');
+  if(feedback){feedback.textContent=message;feedback.dataset.tone='error'}
+  return;
+ }
+ state.couponCode=data.code;
+ state.couponDiscount=Number(data.discountClp||0);
+ state.couponLabel=data.label;
+ giftCoupon=data.gift===true;
+ if(giftCoupon&&state.shippingQuote)state.shippingQuote={...state.shippingQuote,amount:data.shippingClp};
+ renderStep();
+ toast(giftCoupon?'Gift card aplicada. Tu despacho ya está pagado.':`Cupón ${data.code} aplicado.`);
+}
 let activePublicFlow=null,publicRequestBusy=false;
 function lockStudioRequest(){
  publicRequestBusy=true;state.publicRequestBusy=true;
@@ -2419,9 +2555,18 @@ function renderStep(){
  const catalogComposition=state.step===2&&catalogPoleraComposition(selectedCatalogDesign(),state.kind);
  const summaryPrintCharges=catalogComposition?catalogPrintPriceRows(catalogComposition.configuration,catalogPrintRates(selectedCatalogDesign(),PRINT_PRICES,state.kind)):pricing.print?[{label:'Estampados',amount:pricing.print}]:[];
  if(state.step===2)html=`<span class="eyebrow">PASO 2 · RESUMEN</span><h2>Tu idea, lista para pedir.</h2>${hasTwoSides()?`<div class="mockup-sides">${includedSides().map(side=>`<button type="button" data-view-side="${side}" class="${state.printSide===side?'selected':''}">${sideNames[side]}</button>`).join('')}</div>`:''}<p class="mockup-note">Gira el producto y revisa todos los detalles antes de añadirla al carro.</p>${qualityReview?`<div class="review-chip">Revisión del equipo incluida · ${money(qualityReviewFee())}</div>`:''}<div class="order-summary"><div><span>${state.kind==='tote'?'Tote bag':state.kind==='body'?'Body bebé':`Polera ${p.name}`} · talla ${sizeLabel(state.kind,state.size)} · ${escapeText(selectedVariant?.colorName||state.color)}</span><strong>${money(pricing.base)}</strong></div><div class="order-summary-detail"><span>Diseño · ${printSidesLabel()}</span><strong>${escapeText(printConfigurationLabel(currentPrintConfiguration(),choice))}</strong></div>${printChargeRowsMarkup(summaryPrintCharges,true)}${qualityReview?`<div><span>Ajuste técnico del archivo</span><strong>+${money(qualityReviewFee())}</strong></div>`:''}<div class="total"><span>Total</span><strong>${money(pricing.total)}</strong></div></div>`;
+ if(state.step===2&&state.kind!=='body'&&!giftCodeFromLink)html+=`<section class="studio-gift-options"><label><input type="checkbox" id="studio-gift" ${giftSelection?'checked':''}> <strong>${state.kind==='tote'?'Regalar este totebag':'Regalar esta polera'}</strong></label><p ${giftSelection?'':'hidden'}>Conservamos tu selección. Completarás los datos de quien recibe y su dirección en el checkout.</p></section>`;
  if(state.step===2&&currentPurchaseMethod()==='whatsapp')html+=`<section class="whatsapp-purchase-contact" aria-labelledby="whatsapp-contact-title"><div class="whatsapp-contact-heading"><span class="eyebrow">DATOS PARA CONTACTARTE</span><h3 id="whatsapp-contact-title">Te escribiremos por WhatsApp.</h3><p>Completa tus datos para enviar la solicitud con tu selección.</p></div><div class="whatsapp-contact-fields"><label class="field"><span>Nombre completo</span><input id="whatsapp-name" required autocomplete="name" placeholder="Tu nombre" value="${escapeText(state.name||[state.firstName,state.lastName].filter(Boolean).join(' '))}"></label><label class="field"><span>Email</span><input id="whatsapp-email" required type="email" autocomplete="email" placeholder="tu@email.com" value="${escapeText(state.email)}"></label><label class="field"><span>Teléfono</span><input id="whatsapp-phone" required type="tel" autocomplete="tel" placeholder="+56 9 1234 5678" value="${escapeText(state.phone)}"></label></div><small class="whatsapp-contact-note"><span aria-hidden="true">📎</span><span>Al abrir WhatsApp, adjunta ahí tus imágenes o archivos de referencia.</span></small></section>`;
- if(state.step===3){state.editingContact=true;const shipping=state.shippingQuote?.amount||0,subtotal=cartTotal(),total=subtotal+shipping-state.couponDiscount,hasQuote=Boolean(state.shippingQuote);html=`<span class="eyebrow">PASO 3 · DATOS Y PAGO</span><div class="checkout-title-row"><h2>Completa tu pedido.</h2><button type="button" class="checkout-edit-order" id="edit-order">← Editar mi polera</button></div>${checkoutAccessHtml()}${fulfillmentPickerHtml()}${fulfillmentDetailsHtml()}${hasQuote?`<section class="shipping-quote" aria-live="polite"><span class="shipping-quote-icon" aria-hidden="true">✓</span><div><strong>${state.shippingQuote.label} calculado</strong><small>${state.fulfillment==='delivery'?`${state.commune}, ${state.region}`:'Coordinaremos el punto y horario contigo.'}</small></div><b>${shipping?money(shipping):'Gratis'}</b></section>`:`<p class="shipping-calculation-note">Completa los datos y calcula el despacho antes de pasar al pago.</p>`}<div class="notice">Elige tu medio de pago después de revisar el pedido.</div>`;next.textContent=hasQuote?`Ir a pagar · ${money(total)}`:'Calcular despacho';}
+ if(state.step===3){state.editingContact=true;const shipping=state.shippingQuote?.amount||0,subtotal=cartTotal(),total=subtotal+shipping-state.couponDiscount,hasQuote=Boolean(state.shippingQuote);html=`<span class="eyebrow">PASO 3 · DATOS Y PAGO</span><div class="checkout-title-row"><h2>${isGiftCheckout()?'Envía tu regalo.':'Completa tu pedido.'}</h2><button type="button" class="checkout-edit-order" id="edit-order">← Editar mi polera</button></div>${checkoutAccessHtml()}${fulfillmentPickerHtml()}${fulfillmentDetailsHtml()}${checkoutGiftMessageHtml()}${hasQuote?`<section class="shipping-quote" aria-live="polite"><span class="shipping-quote-icon" aria-hidden="true">✓</span><div><strong>${state.shippingQuote.label} calculado</strong><small>${state.fulfillment==='delivery'?`${state.commune}, ${state.region}`:'Coordinaremos el punto y horario contigo.'}</small></div><b>${shipping?money(shipping):'Gratis'}</b></section>`:`<p class="shipping-calculation-note">Completa los datos y calcula el despacho antes de pasar al pago.</p>`}<div class="notice">Elige tu medio de pago después de revisar el pedido.</div>`;next.textContent=giftCoupon?'Canjear gift card':hasQuote?`Ir a pagar · ${money(total)}`:'Calcular despacho';}
  document.querySelector('#step-content').innerHTML=html;
+ const giftCheck=stepContent.querySelector('#studio-gift');
+ if(giftCheck)giftCheck.onchange=()=>{
+  giftSelection=giftCheck.checked;
+  if(giftSelection&&!state.catalogDesign&&!hasRequiredFiles()){state.step=1;toast('Carga tu estampado para preparar el regalo.')}
+  renderStep();
+  stepContent.querySelector('#studio-gift')?.focus();
+ };
+ if(state.step===2&&giftSelection)next.textContent='Añadir regalo al carro';
  if(state.step===1){
   stepContent.querySelectorAll('[data-catalog-purchase-mode]').forEach(button=>button.onclick=()=>chooseCatalogDesignPurchaseMode(button.dataset.catalogPurchaseMode));
   const details=stepContent.querySelector('.details-grid');
@@ -2469,7 +2614,7 @@ function renderStep(){
   }
  }
  if(state.step===3)renderCheckoutCartPreview();
- if(state.step===3){const notice=document.querySelector('#step-content .notice');if(notice)notice.insertAdjacentHTML('beforebegin',`<section class="checkout-coupon"><label for="checkout-coupon">Cupón de descuento</label><div><input id="checkout-coupon" value="${safe(state.couponCode)}" placeholder="Ingresa tu código"><button type="button" id="apply-coupon">Aplicar</button></div><small id="checkout-coupon-status" ${state.couponLabel?'data-tone="success"':''}>${safe(state.couponLabel||'El descuento se validará antes del pago.')}</small></section>`)}
+ if(state.step===3){const notice=document.querySelector('#step-content .notice');if(notice)notice.insertAdjacentHTML('beforebegin',`<section class="checkout-coupon"><label for="checkout-coupon">Cupón o gift card</label><div><input id="checkout-coupon" value="${safe(state.couponCode||giftCodeFromLink)}" placeholder="Ingresa tu código"><button type="button" id="apply-coupon">Aplicar</button></div><small id="checkout-coupon-status" ${state.couponLabel?'data-tone="success"':''}>${safe(state.couponLabel||(giftCodeFromLink?'Aplica tu código con la dirección indicada en el correo de regalo.':'El descuento se validará antes del pago.'))}</small></section>`)}
  applyDesignSystemClasses(document.querySelector('#step-content'));
  ['summary-email','summary-first-name','summary-last-name','summary-phone'].forEach(id=>{const input=document.querySelector(`#${id}`);if(!input)return;if(!input.placeholder)input.placeholder='tu@email.com';const wrapper=document.createElement('div');wrapper.className='clearable-input';input.before(wrapper);wrapper.append(input);const clear=document.createElement('button');clear.type='button';clear.className='clear-input';clear.setAttribute('aria-label',`Borrar ${id.includes('phone')?'teléfono':id.includes('last-name')?'apellido':id.includes('name')?'nombre':'email'}`);clear.innerHTML='<span aria-hidden="true"></span>';clear.onclick=()=>{input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()};wrapper.append(clear)});
  const addPrintInPlace=(button,update)=>replaceStudioControl({control:button,scroller:studioScroller,update,findReplacement:()=>stepContent.querySelector('.print-layer-card[open]>summary'),focus:element=>focusDisclosure(element,{scroll:false})});
@@ -2544,7 +2689,7 @@ function renderStep(){
  const address=document.querySelector('#delivery-address');if(address){address.oninput=()=>{clearShippingQuote();state.address=address.value;storeCustomerDetails()};address.onchange=()=>activePublicFlow?.refresh()}
  const commune=document.querySelector('#delivery-commune');setupSearchFilter(commune,()=>communesForRegion(document.querySelector('#delivery-region')?.value||state.region),(value,committed)=>{clearShippingQuote();commune.setCustomValidity('');state.commune=value;storeCustomerDetails();if(committed)refreshShippingQuote('commune')},'No encontramos una comuna en esta región.');
  const region=document.querySelector('#delivery-region');setupRegionFilter(region,(value,committed)=>{clearShippingQuote();region.setCustomValidity('');state.region=value;const allowed=communesForRegion(value);if(commune&&commune.value&&!allowed.some(item=>samePlace(item,commune.value))){commune.value='';state.commune=''}storeCustomerDetails();if(committed)refreshShippingQuote('region')});
- const addressExtra=document.querySelector('#delivery-address-extra');if(addressExtra)addressExtra.oninput=()=>{state.addressExtra=addressExtra.value;storeCustomerDetails()};
+ const addressExtra=document.querySelector('#delivery-address-extra');if(addressExtra)addressExtra.oninput=()=>{if(giftCoupon)invalidateShippingQuote();state.addressExtra=addressExtra.value;storeCustomerDetails()};
  const deliveryNotes=document.querySelector('#delivery-notes');if(deliveryNotes)deliveryNotes.oninput=()=>{state.deliveryNotes=deliveryNotes.value;storeCustomerDetails()};
  const summaryFirstName=document.querySelector('#summary-first-name');if(summaryFirstName)summaryFirstName.oninput=()=>{state.firstName=summaryFirstName.value;storeCustomerDetails()};
  const summaryLastName=document.querySelector('#summary-last-name');if(summaryLastName)summaryLastName.oninput=()=>{state.lastName=summaryLastName.value;storeCustomerDetails()};
@@ -2553,14 +2698,32 @@ function renderStep(){
  const editContact=document.querySelector('#edit-contact');if(editContact)editContact.onclick=()=>{state.editingContact=true;renderStep()};
  const finishContactEdit=document.querySelector('#finish-contact-edit');if(finishContactEdit)finishContactEdit.onclick=()=>{const fields=[document.querySelector('#summary-first-name'),document.querySelector('#summary-last-name'),document.querySelector('#summary-email'),document.querySelector('#summary-phone')];for(const field of fields)if(!field?.checkValidity())return field?.reportValidity();state.firstName=fields[0].value.trim();state.lastName=fields[1].value.trim();state.email=fields[2].value.trim();state.phone=fullChilePhone(fields[3].value);storeCustomerDetails();state.editingContact=false;renderStep()};
  const checkoutEmail=document.querySelector('#checkout-email');if(checkoutEmail)checkoutEmail.oninput=()=>{state.email=checkoutEmail.value.trim();storeCustomerDetails()};
- const editOrder=document.querySelector('#edit-order');if(editOrder)editOrder.onclick=()=>{if(cart.some(item=>item.petPhotoReview))return reopenCartFromCheckout();state.checkoutDraftId=null;state.shippingQuote=null;state.checkoutReady=false;state.step=1;renderStep();faceSelectedSide()};
+ const editOrder=document.querySelector('#edit-order');if(editOrder)editOrder.onclick=()=>{if(cart.some(item=>item.petPhotoReview))return reopenCartFromCheckout();giftSelection=cart.some(item=>item.id===state.cartItemId&&item.isGift);state.checkoutDraftId=null;state.shippingQuote=null;state.checkoutReady=false;state.step=1;renderStep();faceSelectedSide()};
  const applyCoupon=document.querySelector('#apply-coupon');if(applyCoupon)applyCoupon.onclick=applyCheckoutCoupon;
+ const messageField=stepContent.querySelector('#gift-message');
+ if(messageField){
+  messageField.value=giftMessage;
+  messageField.oninput=()=>{giftMessage=messageField.value};
+ }
+ const recipientName=document.querySelector('#gift-recipient-name'),recipientPhone=document.querySelector('#gift-recipient-phone');
+ if(recipientName)recipientName.oninput=()=>{giftRecipientName=recipientName.value};
+ if(recipientPhone)recipientPhone.oninput=()=>{recipientPhone.value=formatChilePhoneLocal(recipientPhone.value);giftRecipientPhone=fullChilePhone(recipientPhone.value)};
  document.querySelectorAll('[data-fulfillment]').forEach(button=>button.onclick=()=>{state.fulfillment=button.dataset.fulfillment;state.shippingQuote=null;recalculateShippingQuote();confirmCheckoutDecision('fulfillment');persistDraft();renderStep()});
  if(state.step===2&&currentPurchaseMethod()==='whatsapp'){
   for(const [id,key] of [['whatsapp-name','name'],['whatsapp-email','email'],['whatsapp-phone','phone']]){const input=stepContent.querySelector('#'+id);if(input)input.oninput=()=>{state[key]=input.value;if(key==='name'){const parts=input.value.trim().split(/\s+/);state.firstName=parts.shift()||'';state.lastName=parts.join(' ')}}}
   activePublicFlow=mountWhatsAppFlow({container:stepContent,button:next,disclosure:publicFlowState(`whatsapp:${state.catalogDesignSlug||'own'}:${state.kind}`),busy:()=>publicRequestBusy});
  }
- if(state.step===3&&!state.catalogDesignCustomerImage)activePublicFlow=mountCheckoutFlow({container:stepContent,button:next,state,disclosure:publicFlowState('checkout'),regions:chileRegions,communesForRegion,samePlace,onConfirm:id=>{if(id==='address'){recalculateShippingQuote();publicFlowState('checkout').focus='next';queueMicrotask(()=>{if(studio.open&&state.step===3)renderStep()})}}});
+ if(state.step===3&&!state.catalogDesignCustomerImage)activePublicFlow=mountCheckoutFlow({container:stepContent,button:next,state,mandatoryDelivery:isGiftCheckout()||Boolean(giftCodeFromLink)||giftCoupon,couponExpanded:Boolean(giftCodeFromLink)||giftCoupon,disclosure:publicFlowState('checkout'),regions:chileRegions,communesForRegion,samePlace,onConfirm:id=>{
+  if(id!=='address')return;
+  recalculateShippingQuote();
+  const gift=isGiftCheckout();
+  if(!gift)publicFlowState('checkout').focus='next';
+  queueMicrotask(()=>{
+   if(!studio.open||state.step!==3)return;
+   renderStep();
+   if(gift)focusDisclosure(stepContent.querySelector('.public-form-review h3'),{align:'nearest'});
+  });
+ }});
  restorePublicFocus();syncScaleControl();syncPreview();
  if(checkoutScrollSnapshot){const {scroller,top}=checkoutScrollSnapshot;checkoutScrollSnapshot=null;requestAnimationFrame(()=>{if(scroller)scroller.scrollTop=top;const quote=document.querySelector('.shipping-quote');quote?.classList.add('is-new');quote?.scrollIntoView({block:'nearest'});setTimeout(()=>quote?.classList.remove('is-new'),1400)})}
  normalizeTextSymbols(document.querySelector('#step-content')||document);
@@ -2657,7 +2820,7 @@ async function restoreSavedDesigns(){
   state.uploaded=hasRequiredFiles();activateSide(includedSides()[0]);syncPreview();if(studio.open)renderStep()
  }catch{}
 }
-function persistDraft(){syncFullName();try{saveForFifteenDays(DRAFT_KEY,{kind:state.kind,size:state.size,color:state.color,variantId:state.variantId,printSides:state.printSides,printConfigurations:normalizePrintConfiguration(state.printConfigurations,printChoice()),additionalPrints:state.additionalPrints.map(item=>({id:item.id,side:item.side,configuration:item.configuration,fileName:item.fileName})),qualityReview:state.qualityReview,fulfillment:state.fulfillment,checkoutDraftId:state.checkoutDraftId,disclosure:{version:1,scope:detailsDisclosureScope,confirmed:detailsDisclosure.confirmed},date:new Date().toISOString()});saveForFifteenDays(CATALOG_DRAFT_KEY,{catalogDesignSlug:state.catalogDesignSlug,catalogDesignName:state.catalogDesignName,catalogDesignCustomerImage:Boolean(state.catalogDesignCustomerImage),catalogDesignPurchaseMode:state.catalogDesignPurchaseMode})}catch{toast('No pudimos guardar el avance en este navegador.')}}
+function persistDraft(){syncFullName();try{saveForFifteenDays(DRAFT_KEY,{kind:state.kind,size:state.size,color:state.color,variantId:state.variantId,printSides:state.printSides,printConfigurations:normalizePrintConfiguration(state.printConfigurations,printChoice()),additionalPrints:state.additionalPrints.map(item=>({id:item.id,side:item.side,configuration:item.configuration,fileName:item.fileName})),qualityReview:state.qualityReview,fulfillment:state.fulfillment,checkoutDraftId:state.checkoutDraftId,checkoutDraftUserId:state.checkoutDraftId?state.checkoutDraftUserId:null,disclosure:{version:1,scope:detailsDisclosureScope,confirmed:detailsDisclosure.confirmed},date:new Date().toISOString()});saveForFifteenDays(CATALOG_DRAFT_KEY,{catalogDesignSlug:state.catalogDesignSlug,catalogDesignName:state.catalogDesignName,catalogDesignCustomerImage:Boolean(state.catalogDesignCustomerImage),catalogDesignPurchaseMode:state.catalogDesignPurchaseMode})}catch{toast('No pudimos guardar el avance en este navegador.')}}
 document.querySelector('#back').onclick=()=>{
  if(state.step===3&&!state.catalogDesignCustomerImage&&cart.some(item=>item.petPhotoReview))return reopenCartFromCheckout();
  state.step=Math.max(1,state.step-1);renderStep();
@@ -2676,6 +2839,9 @@ document.querySelector('#design-form').onsubmit=e=>{
  if(state.editingContact){for(const field of [summaryFirstName,summaryLastName,summaryEmail,summaryPhone])if(!field?.checkValidity())return field?.reportValidity();state.firstName=summaryFirstName.value.trim();state.lastName=summaryLastName.value.trim();state.email=summaryEmail.value.trim();state.phone=fullChilePhone(summaryPhone.value)}
  if(!state.firstName||!state.lastName||!state.email||!state.phone){state.editingContact=true;renderStep();return document.querySelector('#summary-first-name')?.focus()}
  if(state.fulfillment==='delivery'){const fields=['delivery-region','delivery-address','delivery-commune'].map(id=>document.querySelector(`#${id}`));for(const field of fields)if(!field?.checkValidity())return field?.reportValidity();const matchedRegion=chileRegions.find(region=>samePlace(region,fields[0].value.trim()));if(!matchedRegion){fields[0].setCustomValidity('Selecciona una región de la lista.');return fields[0].reportValidity()}const matchedCommune=communesForRegion(matchedRegion).find(commune=>samePlace(commune,fields[2].value.trim()));if(!matchedCommune){fields[2].setCustomValidity('Selecciona una comuna de la lista.');return fields[2].reportValidity()}state.region=matchedRegion;state.address=fields[1].value.trim();state.commune=matchedCommune;state.addressExtra=document.querySelector('#delivery-address-extra')?.value.trim()||'';state.deliveryNotes=document.querySelector('#delivery-notes')?.value.trim()||''}
+ if(isGiftCheckout()||giftCodeFromLink){
+  giftCheckoutAddress=Object.fromEntries(addressKeys.map(key=>[key,state[key]]));
+ }
  storeCustomerDetails();state.editingContact=false;state.checkoutReady=true;persistDraft();if(!state.shippingQuote){const scroller=studio.querySelector('.studio-controls');checkoutScrollSnapshot={scroller,top:scroller?.scrollTop||0};state.shippingQuote=quoteShipping(state.fulfillment,state.region,cart.reduce((sum,item)=>sum+item.quantity,0));renderStep();return}openPaymentConfirmation()
 };
 async function paymentArtworkFor(item,userId){
@@ -2786,7 +2952,11 @@ function showTransferReceipt(data,{contents,email,creative=false}){
 }
 function clearSubmittedCart(){
  for(const item of cart){cartDesignMemory.delete(item.id);removeCartDesignFiles(item.id).catch(()=>{})}
- cart=[];state.cartItemId=null;state.checkoutDraftId=null;
+ if(isGiftCheckout()||giftCheckoutAddress){
+  const personal=loadSavedData(CUSTOMER_DETAILS_KEY);
+  for(const key of addressKeys)state[key]=personal[key]||'';
+ }
+ cart=[];state.cartItemId=null;state.checkoutDraftId=null;giftCheckoutAddress=null;giftRecipientName='';giftRecipientPhone='';giftMessage='';
  saveLocal(CART_KEY,cart);updateCommerceNav();persistDraft();
 }
 async function showMercadoPagoReturn(){
@@ -2806,6 +2976,8 @@ async function showMercadoPagoReturn(){
  const receipt=mercadoPagoFeedback({returnStatus,order,orderId});
  if(receipt.tone==='success'&&order?.request_type!=='creative'&&orderId===String(state.checkoutDraftId))clearSubmittedCart();
  const customer=order?.shipping_address?.customer;
+ const recipient=order?.shipping_address?.gift_recipient;
+ if(recipient?.name)receipt.contents.push(`Recibe el regalo · ${recipient.name}`);
  const name=[customer?.first_name,customer?.last_name].filter(Boolean).join(' ');
  if(name)receipt.contents.push(`A nombre de ${name}`);
  if(Number.isInteger(order?.total_clp))receipt.contents.push(`Monto · ${money(order.total_clp)}`);

@@ -581,3 +581,10 @@ html:has(.admin-order-modal[open]) {
     flex-basis: 100%;
   }
 }
+
+.admin-order-facts .admin-order-gift-message {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}

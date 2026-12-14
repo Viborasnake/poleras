@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
-import { sendAdminOrderNotice } from '../_shared/order-email.ts'
+import { sendAdminOrderNotice, sendOrderEmail } from '../_shared/order-email.ts'
+import { deliverGiftEmails, giftReference, recordGiftPayment } from '../_shared/gift-payment.ts'
 import { mercadoPaymentStatus } from '../_shared/mercado-payment-status.js'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -14,11 +15,23 @@ const safeEqual = (a: string, b: string) => {
   return difference === 0
 }
 
-const emailOrderSelect = 'source,shipping_address,subtotal_clp,shipping_clp,discount_clp,coupon_code,total_clp,price_snapshot,order_items(name_snapshot,quantity,unit_price_clp,line_total_clp,print_sides,print_configuration)'
+const emailOrderSelect = 'source,payment_email_sent_at,shipping_address,subtotal_clp,shipping_clp,discount_clp,coupon_code,total_clp,price_snapshot,order_items(name_snapshot,quantity,unit_price_clp,line_total_clp,print_sides,print_configuration)'
 const emailDetailsFromOrder = (order: any) => {
   const shippingAddress = { ...(order?.shipping_address || {}), delivery_notes: order?.shipping_address?.delivery_notes || (order?.source === 'online' ? order?.shipping_address?.notes : '') }
   delete shippingAddress.notes
   return { items: order?.order_items || [], subtotal_clp: order?.subtotal_clp, shipping_clp: order?.shipping_clp, discount_clp: order?.discount_clp, coupon_code: order?.coupon_code, total_clp: order?.total_clp, shipping_address: shippingAddress, price_snapshot: order?.price_snapshot }
+}
+
+async function sendGiftOrderReceipt(admin: ReturnType<typeof createClient>, orderId: number, order: any) {
+  if (!order?.price_snapshot?.gift_order || order.payment_email_sent_at) return
+  const customer = order.shipping_address?.customer
+  if (!customer?.email) return
+  const email = await sendOrderEmail(customer.email, customer.first_name || '', String(orderId), 'gift_payment_approved', false, {
+    ...emailDetailsFromOrder(order), giftPaymentReceipt: true,
+  })
+  if (!email.sent) throw new Error('Correo de regalo pendiente.')
+  const { error } = await admin.from('orders').update({ payment_email_sent_at: new Date().toISOString() }).eq('id', orderId)
+  if (error) throw error
 }
 
 const signatureIsValid = async (request: Request, dataId: string) => {
@@ -51,11 +64,25 @@ Deno.serve(async request => {
   if (!response.ok) return json({ error: 'No se pudo consultar el pago.' }, 502)
   const payment = await response.json()
   const reference = String(payment.external_reference || '')
-  if (String(payment.id) !== dataId || !/^DROSKA-\d+$/.test(reference)) return json({ error: 'Pago no reconocido.' }, 422)
+  if (String(payment.id) !== dataId) return json({ error: 'Pago no reconocido.' }, 422)
+  const createAdmin = () => createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } })
+  const gift = reference.match(giftReference)
+  if (gift) {
+    try {
+      const admin = createAdmin()
+      if (!(await recordGiftPayment(admin, gift[1], payment))) return json({ error: 'Pago de gift card no reconocido.' }, 422)
+      await deliverGiftEmails(admin, gift[1], (Deno.env.get('SITE_URL') || Deno.env.get('VITE_SITE_URL') || '').replace(/\/$/, ''))
+      return json({ ok: true })
+    } catch (error) {
+      console.error('No pudimos confirmar el pago o los correos del regalo', error)
+      return json({ error: 'Confirmación de regalo pendiente.' }, 503)
+    }
+  }
+  if (!/^DROSKA-\d+$/.test(reference)) return json({ error: 'Pago no reconocido.' }, 422)
   const orderId = Number(reference.slice('DROSKA-'.length))
   if (!Number.isSafeInteger(orderId) || orderId < 1) return json({ error: 'Pedido inválido.' }, 422)
 
-  const admin = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } })
+  const admin = createAdmin()
   const { data: pending, error: lookupError } = await admin.from('payments')
     .select('id,order_id,amount_clp,status,provider_payment_id,orders!inner(total_clp,status,price_snapshot)')
     .eq('provider', 'mercado_pago').eq('provider_reference', reference).eq('order_id', orderId).maybeSingle()
@@ -66,7 +93,20 @@ Deno.serve(async request => {
   if (payment.currency_id !== 'CLP' || !Number.isSafeInteger(amount) || amount !== pending.amount_clp || amount !== order?.total_clp) return json({ error: 'Monto inválido.' }, 422)
 
   const status = mercadoPaymentStatus(payment)
-  if ((pending.status === 'approved' && ['pending', 'rejected', 'cancelled'].includes(status)) || (pending.status === status && pending.provider_payment_id === dataId)) return json({ ok: true })
+  if (pending.status === status && pending.provider_payment_id === dataId) {
+    if (status === 'approved' && (order as any)?.price_snapshot?.gift_order) {
+      try {
+        const { data: approvedOrder, error } = await admin.from('orders').select(emailOrderSelect).eq('id', orderId).single()
+        if (error) throw error
+        await sendGiftOrderReceipt(admin, orderId, approvedOrder)
+      } catch (error) {
+        console.error('Correo de regalo pendiente', error)
+        return json({ error: 'Correo de regalo pendiente.' }, 503)
+      }
+    }
+    return json({ ok: true })
+  }
+  if (pending.status === 'approved' && ['pending', 'rejected', 'cancelled'].includes(status)) return json({ ok: true })
   const confirmedAt = status === 'approved' ? new Date().toISOString() : null
   const { error: updateError } = await admin.from('payments').update({ provider_payment_id: dataId, status, confirmed_at: confirmedAt }).eq('id', pending.id)
   if (updateError) return json({ error: 'No se pudo actualizar el pago.' }, 503)
@@ -100,5 +140,10 @@ Deno.serve(async request => {
   const customer = pendingOrder?.shipping_address?.customer || {}
   try { await sendAdminOrderNotice(String(orderId), 'Pago por revisar', String(customer.email || 'cliente'), emailDetailsFromOrder(pendingOrder)) }
   catch (error) { console.error('No pudimos avisar al administrador del pago', error) }
+  try { await sendGiftOrderReceipt(admin, orderId, pendingOrder) }
+  catch (error) {
+    console.error('Correo de regalo pendiente', error)
+    return json({ error: 'Correo de regalo pendiente.' }, 503)
+  }
   return json({ ok: true })
 })

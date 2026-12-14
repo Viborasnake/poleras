@@ -56,6 +56,7 @@ export default defineConfig({
         emailPreview: resolve(import.meta.dirname, 'email-preview.html'),
         serviceSurvey: resolve(import.meta.dirname, 'encuesta.html'),
         directQuote: resolve(import.meta.dirname, 'cotizacion.html'),
+        giftCard: resolve(import.meta.dirname, 'gift-card.html'),
         designSystem: resolve(import.meta.dirname, 'design-system.html'),
         catalogPage: resolve(import.meta.dirname, 'catalog-page.html'),
       },

@@ -137,3 +137,13 @@ En «Estado e historial», marcar una cotización como aceptada crea un único p
 El módulo usa la migración `direct_quotes` y la Edge Function `send-direct-quote-email`. Para habilitar el correo transaccional en otro entorno, despliega la función con `npx supabase functions deploy send-direct-quote-email` y usa los secretos existentes `RESEND_API_KEY`, `RESEND_FROM_EMAIL` y `SITE_URL`. El administrador también puede abrir el mensaje y el enlace en su aplicación de correo.
 
 «Más acciones» → «Archivar» mueve una cotización a «Archivadas», donde se puede restaurar. El historial registra ambos movimientos. Se conserva el estado comercial, el enlace compartido mantiene su vigencia y el pedido asociado sigue su propio flujo. Aplica la migración `direct_quote_archive` al publicar esta funcionalidad.
+
+### Regalos
+
+En el resumen del estudio, «Regalar esta polera» y «Regalar este totebag» usan el carro existente y exigen los datos de quien recibe y despacho a domicilio. En la revisión, «Para regalo» identifica cada producto marcado y el comprador puede escribir una dedicatoria. El comprobante de Mercado Pago y los correos de seguimiento incluyen los datos de regalo. En Administración se puede imprimir una tarjeta con la dedicatoria para el interior del paquete. La etiqueta de despacho usa el nombre y teléfono de quien recibe.
+
+La ruta `/gift-card.html` vende de una a cuatro gift cards, una por producto y dirección. Cada código incluye un despacho y cubre una unidad del modelo seleccionado dentro del monto indicado. El precio se basa en las variantes y el estampado frontal publicados al comprar. Quien recibe el regalo elige su diseño, talla y color dentro de esa cobertura y usa la dirección indicada en la tarjeta. El canje registra el pedido con saldo cero y conserva la confirmación operativa de Administración.
+
+Si el servicio de gift cards no está habilitado, Vite en localhost permite probar la configuración, el cálculo de despacho y los resultados de pago aprobado o rechazado. Usa los precios públicos cuando están disponibles. Los códigos llevan el prefijo `PRUEBA-` y los cobros y correos son simulados.
+
+Para habilitar las gift cards, aplica la migración `gift_cards` y despliega `gift-cards`, `mercado-pago-webhook`, `create-payment-preference`, `create-demo-order`, `validate-coupon`, `update-order-status` y `send-order-email`, junto con el frontend. Usa los secretos existentes de Mercado Pago, `SITE_URL` con HTTPS y los secretos de Resend `RESEND_API_KEY` y `RESEND_FROM_EMAIL`. La confirmación del proveedor libera los códigos y dispara el comprobante del comprador. El envío automático se realiza solo para las tarjetas con esa modalidad. Revisa la integración con una compra de prueba antes de publicarla.

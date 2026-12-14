@@ -3059,6 +3059,7 @@ body.theme-dark #studio.is-checkout-step .checkout-access.guest-checkout,
 body.theme-dark #studio.is-checkout-step .fulfillment-details,
 body.theme-dark #studio.is-checkout-step .fulfillment-choice:not(.selected),
 body.theme-dark #studio.is-checkout-step .checkout-coupon,
+body.theme-dark #studio.is-checkout-step .checkout-coupon-disclosure,
 body.theme-dark #studio.is-checkout-step .shipping-calculation-note{border-color:color-mix(in srgb,var(--ds-text-inverse) 28%,transparent);background:color-mix(in srgb,var(--ds-text-inverse) 8%,var(--ds-brand-primary));color:var(--ds-text-inverse)}
 body.theme-dark #studio.is-checkout-step .checkout-cart-preview-total .checkout-cart-preview-grand-total{border-color:color-mix(in srgb,var(--ds-text-inverse) 28%,transparent);color:var(--ds-text-inverse)}
 body.theme-dark #studio.is-checkout-step .checkout-cart-preview-total .checkout-cart-preview-coupon strong{color:var(--ds-text-inverse)}
@@ -3191,6 +3192,13 @@ body.theme-dark #studio .whatsapp-purchase-contact .whatsapp-contact-fields inpu
 #studio .public-form-disclosure .ds-disclosure-head h3,#studio .public-form-disclosure .ds-disclosure-head p{color:inherit}
 #studio .public-form-review .fulfillment-details{margin:0;padding:0;border:0}
 #studio .public-form-review .fulfillment-details:empty{display:none}
+#studio .public-form-review>.checkout-coupon-disclosure{padding:0;border:1px solid var(--ds-border-subtle);border-radius:var(--ds-radius-control);background:var(--ds-surface-subtle);color:var(--ds-text-primary)}
+#studio .public-form-review>.checkout-coupon-disclosure>summary{align-items:center;padding:10px 14px;border-radius:inherit;font:700 14px/20px var(--ds-font-body)}
+#studio .public-form-review>.checkout-coupon-disclosure>summary:hover{text-decoration:underline;text-underline-offset:3px}
+#studio .public-form-review>.checkout-coupon-disclosure>summary::after{content:"";flex:none;width:8px;height:8px;margin-inline:3px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+#studio .public-form-review>.checkout-coupon-disclosure[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+#studio .public-form-review>.checkout-coupon-disclosure>.checkout-coupon{margin:0;padding:12px 14px;border:0;border-top:1px solid var(--ds-border-subtle);border-radius:0 0 var(--ds-radius-control) var(--ds-radius-control);background:transparent}
+body.theme-dark #studio.is-checkout-step .public-form-review>.checkout-coupon-disclosure>.checkout-coupon{border-top-color:inherit;background:transparent}
 #studio .public-form-disclosure .ds-disclosure-panel:disabled{opacity:1}
 #studio .whatsapp-purchase-contact .ds-disclosure-number{border-color:currentColor}
 body.theme-dark #studio .ds-disclosure-continue{border:1px solid var(--ds-text-inverse);background:var(--ds-brand-primary);color:var(--ds-text-inverse);box-shadow:none}
@@ -3446,3 +3454,22 @@ body.theme-dark .catalog-print-photo-options button:focus-visible{outline-color:
 .catalog-visual > .catalog-print-photo[hidden]{display:none}
 .catalog-visual.is-print-detail > :is(.catalog-3d,.catalog-pet-story,.catalog-missing-mockup){visibility:hidden}
 .catalog-visual.is-print-detail > :is(.drop-featured-video,.drop-featured-video-control){visibility:hidden}
+
+/* El regalo usa los campos y la revisión del checkout. */
+.studio-gift-options{border-block:1px solid var(--ds-border-subtle);padding:8px 0}
+.studio-gift-options label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.studio-gift-options input{width:20px;height:20px;margin:0;accent-color:var(--ds-brand-secondary)}
+.studio-gift-options input:focus-visible{outline:3px solid var(--ds-focus-ring);outline-offset:3px}
+.studio-gift-options p,.gift-delivery-note{margin:0;padding-bottom:8px;font-size:14px}
+.checkout-gift-badge{justify-self:start;padding:2px 9px;border-radius:var(--ds-radius-pill);background:var(--ds-brand-accent);color:var(--ds-brand-primary);font:700 12px/18px var(--ds-font-body)}
+#studio .checkout-gift-message .field{display:grid;gap:6px}
+#studio .checkout-gift-message textarea{width:100%;min-height:88px;resize:vertical}
+#studio .checkout-gift-message small{font-size:14px;line-height:20px}
+.gift-mobile-access{display:none}
+@media(max-width:760px){
+  #app>header .gift-mobile-access{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;font-weight:700;font-size:12px;white-space:nowrap}
+  .drop-wall-enabled #app>header .gift-mobile-access{display:none}
+}
+@media(max-width:480px),(min-width:641px) and (max-width:760px){
+  .drop-wall-enabled #app>header .gift-mobile-access{display:inline-flex}
+}
